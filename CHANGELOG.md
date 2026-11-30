@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 — Security hardening and read-only status API (port 8001)
+
+- **Status API**: `GET /api/status` on a dedicated port (8001), read-only, disabled unless `STATUS_API_TOKEN` (32 characters minimum) is set, `Authorization: Bearer` token. It returns the version, process uptime, account counts, number of flights and total hours (the `total`, `single_engine`, `multi_engine` and `ifr` measures of the Graph files, summed over all accounts), the date of the last flight, the last import and the last conversion (from the journals), and security counters (last login, failed logins and alerts over 24 h). No user name or flight detail is returned. Result cached for 30 s. The two ports are separated by the application: on 8001 only this route exists, on 8000 it answers 404. Do not route 8001 through the proxy or tunnel.
+- **Journal**: a login attempt on an unknown account no longer records the typed text (it may be a password typed in the wrong field) but a short `unknown:<hmac>` tag.
+- **Last administrator**: the check and the change (role, deactivation, deletion) now run in one locked SQLite transaction; two admins can no longer remove each other's rights at the same time.
+- **Temporary password**: while it has not been changed, the profile actions (email, identity, qualifications, license image) are refused by the server.
+- **Recovery CLI**: `manage.py activate <user>`, `manage.py set-role <user> <admin|user>`, `manage.py purge-deleted --days N [--dry-run]`.
+- **HSTS** is sent whenever `HSTS_ENABLED=1`, also behind a TLS-terminating proxy (the app sees plain HTTP there).
+- **Secrets**: `SECRET_KEY_FILE`, `ADMIN_PASSWORD_FILE`, `STATUS_API_TOKEN_FILE` read the value from a file.
+- **Proxy**: a warning is logged once when `X-Forwarded-For` arrives while `TRUSTED_PROXIES=0`; `.env.example` explains how to count proxies.
+- `Dockerfile` exposes 8001 (second gunicorn bind); `docker-compose.yml` publishes it on `STATUS_BIND` (127.0.0.1 by default).
+- `SECURITY.md` brought up to date (it still said 0.2.0). `CLEAR` still asks for the typed confirmation only (decision kept).
+- Not done: pinning the base image and the GitHub actions by digest. Tests were neither run nor extended for these changes.
+- `VERSION` is now 0.5.0.
+
 ## 0.4.9 — Totals block of the left page follows the model (no vertical lines between Signature and Date)
 
 - **Logbook, screen and PDF** (left page): in the totals block, columns A to F no longer have vertical lines between the empty cell, column D and the date cell, nor between « Signature », column D and « Date ». The vertical line between the date cell and the GRAND TOTAL, the outer left border and the thick lines are kept. Column D has no horizontal line under it; the lines above « Signature » and « Date » are kept.

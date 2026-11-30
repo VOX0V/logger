@@ -10,6 +10,8 @@ services:
       # Par défaut : joignable uniquement depuis cette machine. Place un reverse proxy HTTPS devant (voir README),
       # ou mets LOGGER_BIND=0.0.0.0 en connaissance de cause (alors COOKIE_SECURE=0 si tu restes en HTTP).
       - "${LOGGER_BIND:-127.0.0.1}:${LOGGER_PORT:-8000}:8000"
+      # API de statut (/api/status, jeton obligatoire) : port séparé, JAMAIS à router par le proxy / le tunnel.
+      - "${STATUS_BIND:-127.0.0.1}:${STATUS_HOST_PORT:-8001}:8001"
     volumes:
       - logger_appdata:/app/appdata
       - logger_users:/app/users

@@ -27,7 +27,8 @@ Le code reste dans l'image Docker ; les valeurs par défaut (`defaults/`) ne son
 - Seuls les admins créent les comptes et gèrent le catalogue de règles, les aéroports et les avions. Un compte créé par un admin doit changer son mot de passe à la première connexion.
 - Mots de passe : 15 caractères minimum, 256 maximum, espaces et collage autorisés (une phrase de passe convient). Hachage Argon2id.
 - Un compte supprimé n'efface pas ses données : son dossier est déplacé dans `users/.deleted/` (à purger manuellement), et un nouveau compte du même nom n'en hérite jamais.
-- Compte perdu : `docker compose run --rm logger python manage.py reset-password <utilisateur>` (mot de passe aléatoire affiché une seule fois, toutes les sessions révoquées).
+- Compte perdu : `docker compose run --rm logger python manage.py reset-password <utilisateur>` (mot de passe aléatoire affiché une seule fois, toutes les sessions révoquées). Compte désactivé : `manage.py activate <utilisateur>` ; rôle : `manage.py set-role <utilisateur> admin|user`.
+- `manage.py purge-deleted --days N [--dry-run]` supprime définitivement les dossiers de `users/.deleted/` archivés depuis plus de N jours.
 
 ## Convertisseur
 
@@ -63,6 +64,14 @@ Exemple nginx (`TRUSTED_PROXIES=1`) — `X-Forwarded-For` doit être *ajouté* p
 Sans proxy et en HTTP sur un réseau local de confiance : `LOGGER_BIND=0.0.0.0` et `COOKIE_SECURE=0` (avertissement au démarrage). Ne jamais exposer ce mode sur Internet.
 
 Si, derrière HTTPS, chaque formulaire répond « jeton de sécurité expiré » : le proxy ne transmet pas `X-Forwarded-Proto` / `X-Forwarded-Host`, ou `TRUSTED_PROXIES` ne vaut pas le nombre de proxies réels.
+
+## API de statut
+
+`GET /api/status` (lecture seule) sur le **port 8001**, désactivée tant que `STATUS_API_TOKEN` (32 caractères minimum) n'est pas défini :
+
+    curl -H "Authorization: Bearer <jeton>" http://127.0.0.1:8001/api/status
+
+Réponse JSON agrégée (tous comptes, sans nom d'utilisateur) : version, durée de fonctionnement, nombre de comptes, nombre de vols, heures (`total`, `single_engine`, `multi_engine`, `ifr`), dates du dernier vol, du dernier import et de la dernière conversion, compteurs de sécurité sur 24 h. Mise en cache 30 s. Le port 8001 n'est publié que sur `STATUS_BIND` (127.0.0.1 par défaut) : **ne le route jamais par le proxy ou le tunnel** (sur le port 8000 la route répond 404).
 
 ## Sécurité
 

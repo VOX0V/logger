@@ -8,12 +8,12 @@ from urllib.parse import urlparse
 from flask import Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, session, url_for
 
 from . import passwords
-from .seclog import clear_pair, client_ip, is_blocked, log_event, normalize_username, record_failure
+from .seclog import clear_pair, client_ip, display_username, is_blocked, log_event, normalize_username, record_failure
 
 auth_bp = Blueprint("auth", __name__)
 
 GENERIC_LOGIN_ERROR = "Invalid credentials or too many attempts. Try again later."
-EXEMPT_ENDPOINTS = {"static", "healthz"}
+EXEMPT_ENDPOINTS = {"static", "healthz", "status.status"}
 FORCED_CHANGE_ALLOWED = {"accounts.me", "accounts.revoke_my_sessions", "auth.logout", "static", "healthz"}
 
 
@@ -113,7 +113,7 @@ def login():
     ip, name = client_ip(), normalize_username(raw_username)
     if is_blocked(name, ip):
         passwords.burn(password)
-        log_event("login_blocked", "denied", username=name)
+        log_event("login_blocked", "denied", username=display_username(name))
         return render_template("login.html", error=GENERIC_LOGIN_ERROR), 401
     account = get_account_by_username(name) if valid_username(name) else None
     ok = verify_password(account, password)           # une vérification complète, même si le compte n'existe pas
@@ -124,7 +124,7 @@ def login():
         log_event("login_success", account_id=account["id"], username=account["username"])
         return redirect(url_for("main.home"))
     record_failure(name, ip)
-    log_event("login_failure", "denied", username=name, reason="account disabled" if ok else None)
+    log_event("login_failure", "denied", username=display_username(name, account), reason="account disabled" if ok else None)
     return render_template("login.html", error=GENERIC_LOGIN_ERROR), 401   # même réponse dans tous les cas d'échec
 
 

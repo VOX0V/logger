@@ -18,6 +18,8 @@ from .seclog import init_security_tables, log_event
 
 accounts_bp = Blueprint("accounts", __name__, url_prefix="/accounts")
 ROLES = ("admin", "user")
+# actions du profil refusées tant que le mot de passe provisoire n'a pas été changé (compte créé ou réinitialisé par un admin)
+_PROFILE_ACTIONS = {"email", "pilot", "qualification_add", "qualification_delete", "license_upload", "license_delete"}
 
 # colonnes ajoutées après la version 0.1.x (migration automatique, avec sauvegarde préalable)
 _NEW_COLUMNS = {
@@ -163,50 +165,69 @@ def set_email(account_id, email):
     conn.commit(); conn.close()
 
 
-def _is_last_active_admin(account):
-    return account["role"] == "admin" and account["active"] and count_admins(exclude_id=account["id"]) == 0
+def _is_last_active_admin(conn, account):
+    """Vrai si ce compte est le dernier administrateur actif (lu dans la transaction en cours)."""
+    if not (account["role"] == "admin" and account["active"]):
+        return False
+    return conn.execute("SELECT COUNT(*) FROM accounts WHERE role='admin' AND active=1 AND id!=?", (account["id"],)).fetchone()[0] == 0
+
+
+def _locked_account(conn, account_id):
+    """Ouvre une transaction d'écriture immédiate (verrou SQLite) et relit le compte à l'intérieur : deux administrateurs
+    ne peuvent plus se retirer les droits en même temps (la vérification « dernier admin » et la modification sont atomiques)."""
+    conn.execute("BEGIN IMMEDIATE")
+    account = conn.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+    if not account:
+        raise ValueError("Account not found.")
+    return account
 
 
 def set_role(account_id, role):
     if role not in ROLES:
         raise ValueError("Invalid role.")
-    account = get_account_by_id(account_id)
-    if not account:
-        raise ValueError("Account not found.")
-    if role == account["role"]:
-        return
-    if role != "admin" and _is_last_active_admin(account):
-        raise ValueError("Cannot remove the last administrator.")
     conn = accounts_connect()
-    conn.execute("UPDATE accounts SET role=? WHERE id=?", (role, account_id))
-    _bump_sessions(conn, account_id)                      # changement de privilège : les sessions existantes sont révoquées
-    conn.commit(); conn.close()
+    try:
+        account = _locked_account(conn, account_id)
+        if role == account["role"]:
+            return
+        if role != "admin" and _is_last_active_admin(conn, account):
+            raise ValueError("Cannot remove the last administrator.")
+        conn.execute("UPDATE accounts SET role=? WHERE id=?", (role, account_id))
+        _bump_sessions(conn, account_id)                      # changement de privilège : les sessions existantes sont révoquées
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def set_active(account_id, active):
-    account = get_account_by_id(account_id)
-    if not account:
-        raise ValueError("Account not found.")
-    if bool(account["active"]) == bool(active):
-        return
-    if not active and _is_last_active_admin(account):
-        raise ValueError("Cannot deactivate the last administrator.")
     conn = accounts_connect()
-    conn.execute("UPDATE accounts SET active=? WHERE id=?", (1 if active else 0, account_id))
-    if not active:
-        _bump_sessions(conn, account_id)
-    conn.commit(); conn.close()
+    try:
+        account = _locked_account(conn, account_id)
+        if bool(account["active"]) == bool(active):
+            return
+        if not active and _is_last_active_admin(conn, account):
+            raise ValueError("Cannot deactivate the last administrator.")
+        conn.execute("UPDATE accounts SET active=? WHERE id=?", (1 if active else 0, account_id))
+        if not active:
+            _bump_sessions(conn, account_id)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def delete_account(account_id):
-    account = get_account_by_id(account_id)
-    if not account:
-        return None
-    if _is_last_active_admin(account):
-        raise ValueError("Cannot delete the last administrator.")
     conn = accounts_connect()
-    conn.execute("DELETE FROM accounts WHERE id=?", (account_id,))
-    conn.commit(); conn.close()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        account = conn.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if not account:
+            return None
+        if _is_last_active_admin(conn, account):
+            raise ValueError("Cannot delete the last administrator.")
+        conn.execute("DELETE FROM accounts WHERE id=?", (account_id,))
+        conn.commit()
+    finally:
+        conn.close()
     archive_user_dir(account["username"])                 # données conservées à part (users/.deleted/), pas effacées
     return account
 
@@ -232,6 +253,9 @@ def verify_password(account, password, *, upgrade=True):
 def me():
     if request.method == "POST":
         action = request.form.get("action")
+        if g.user["must_change"] and action in _PROFILE_ACTIONS:
+            flash("Choose a new password first.")
+            return redirect(url_for("accounts.me"))
         if action == "email":
             try:
                 set_email(g.user["id"], request.form.get("email", ""))
