@@ -1,4 +1,4 @@
-# Sécurité — Logger 0.2.0
+# Sécurité — Logger 0.5.0
 
 ## Modèle de menace (résumé)
 
@@ -16,7 +16,7 @@ téléversés malveillants, injection de contenu (CSS/formules), exposition rés
 | Connexion | Limitation par couple compte+IP, par IP et par compte (fenêtre glissante 15 min), réponse identique pour compte inconnu / mauvais mot de passe / compte désactivé / blocage, temps de calcul équivalent |
 | Sessions | Cookie `HttpOnly`, `SameSite=Lax`, `Secure` ; expiration inactive (60 min) et absolue (12 h) ; version de session : révocation immédiate au changement de mot de passe, de rôle, à la désactivation ou sur demande |
 | CSRF | Jeton sur tous les formulaires et appels `fetch` (Flask-WTF) ; déconnexion en POST ; test automatique de toutes les routes POST |
-| Autorisations | Chaque route porte `login_required` ou `admin_required` (vérifié par test) ; 403 pour les non-admins ; dernier admin actif protégé ; pas d'auto-élévation ni d'auto-désactivation ; réauthentification (10 min) pour comptes, suppressions et destruction de données |
+| Autorisations | Chaque route porte `login_required` ou `admin_required` (vérifié par test) ; 403 pour les non-admins ; dernier admin actif protégé ; pas d'auto-élévation ni d'auto-désactivation ; réauthentification (10 min) pour la gestion des comptes ; les effacements de données (`CLEAR`) demandent la confirmation saisie, pas le mot de passe (choix assumé : protégé par la session et l'authentification du proxy) |
 | Données | Une base SQLite par utilisateur, chemins dérivés d'un nom validé ; comptes supprimés archivés dans `users/.deleted/`, jamais hérités |
 | En-têtes | CSP avec nonce (aucun script inline ni externe), `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store`, HSTS optionnel |
 | Entrées | Limite de taille des requêtes, contrôle anti-bombe ZIP des .xlsx, `defusedxml`, YAML sans ancres/alias, valeurs CSS validées, neutralisation des formules CSV/Excel |
@@ -26,14 +26,27 @@ téléversés malveillants, injection de contenu (CSS/formules), exposition rés
 
 ## Limites connues et recommandations
 
-- **MFA non implémenté.** Pour les administrateurs, c'est la prochaine amélioration (TOTP + codes de secours) ; en attendant, protéger l'accès par VPN ou par l'authentification du reverse proxy.
+- **MFA non implémenté dans l'application.** Elle doit être imposée en amont (reverse proxy avec authentification à deux facteurs, VPN) ; une amélioration possible serait TOTP + codes de secours.
 - **Limitation de connexion stockée dans SQLite** : valable pour une instance (plusieurs workers inclus). Plusieurs instances derrière un équilibreur demanderaient un stockage partagé.
 - **`style-src 'unsafe-inline'`** subsiste (attributs `style=` dans les gabarits). Les scripts, eux, sont strictement limités (nonce + fichiers locaux).
 - **CSP et conteneur non validés en navigateur / Docker réel** lors de cette livraison : en cas de blocage inattendu, `CSP_REPORT_ONLY=1` la passe en mode signalement.
 - **Épinglage** : l'image de base (`python:3.12-slim`) et les actions GitHub sont référencées par étiquette, pas par empreinte ; les épingler (`@sha256:…`, `uses: …@<sha>`) est recommandé.
 - **Verrouillage par compte** : un attaquant peut gêner temporairement un compte (40 échecs/15 min toutes sources). C'est un compromis assumé ; le journal l'affiche.
 - **Sauvegardes** : les exports et `users.db.pre-migration-*.bak` contiennent des données sensibles : les stocker chiffrés et les purger.
-- `users/.deleted/` n'est jamais purgé automatiquement.
+- `users/.deleted/` n'est jamais purgé automatiquement : `python manage.py purge-deleted --days N [--dry-run]` (suppression définitive).
+- **Cookie de session signé, non chiffré** : qui obtient `SECRET_KEY` peut forger une session. Garder la clé hors du volume de données (`SECRET_KEY_FILE`) et ne pas la sauvegarder avec lui.
+
+## Ajouts de la version 0.5.0
+
+- **Journal** : une tentative de connexion sur un compte inexistant n'enregistre plus le texte saisi (qui peut être un mot de passe collé au mauvais endroit) mais une empreinte courte `unknown:<hmac>`. La table de limitation `login_failures` (purgée après 24 h, jamais affichée) conserve le texte saisi pour compter les tentatives.
+- **Dernier administrateur** : la vérification et la modification (rôle, désactivation, suppression) se font dans une même transaction SQLite verrouillée ; deux admins ne peuvent plus se retirer les droits en même temps.
+- **Mot de passe provisoire** : tant qu'il n'est pas changé, les actions du profil (e-mail, identité, qualifications, image de licence) sont refusées côté serveur, pas seulement la navigation.
+- **Récupération** : `manage.py activate`, `manage.py set-role`, `manage.py purge-deleted`.
+- **HSTS** : envoyé dès que `HSTS_ENABLED=1`, y compris derrière un proxy TLS (l'application y voit du HTTP).
+- **Secrets** : `SECRET_KEY_FILE`, `ADMIN_PASSWORD_FILE` et `STATUS_API_TOKEN_FILE` lisent la valeur dans un fichier.
+- **Proxy** : un avertissement est écrit dans les logs si `X-Forwarded-For` arrive alors que `TRUSTED_PROXIES=0`.
+- **API de statut** (`GET /api/status`, port 8001, lecture seule) : désactivée sans `STATUS_API_TOKEN` (32 caractères minimum), jeton « Bearer » comparé en temps constant, refus journalisés (`status_api_denied`, au plus une fois par minute), données agrégées sans nom d'utilisateur. Le cloisonnement des ports est fait par l'application : sur 8001 seule cette route existe, sur 8000 elle répond 404. Ne jamais router le port 8001 par le proxy ou le tunnel.
+- Non traité (à faire à la main) : épinglage par empreinte de l'image de base et des actions GitHub (nécessite l'accès au registre).
 
 ## Signaler une vulnérabilité
 

@@ -145,6 +145,27 @@ def archive_user_dir(username):
     return target
 
 
+def purge_deleted(days, *, dry_run=False):
+    """Supprime DÉFINITIVEMENT les dossiers de users/.deleted/ archivés depuis plus de `days` jours (nom : <compte>_<horodatage>).
+    Renvoie les noms concernés ; avec dry_run, rien n'est supprimé."""
+    root = users_root() / ".deleted"
+    if not root.is_dir():
+        return []
+    limit, removed = time.time() - days * 86400, []
+    for entry in sorted(root.iterdir()):
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        try:
+            stamp = int(entry.name.rsplit("_", 1)[1])
+        except (IndexError, ValueError):
+            stamp = int(entry.stat().st_mtime)
+        if stamp < limit:
+            if not dry_run:
+                shutil.rmtree(entry)
+            removed.append(entry.name)
+    return removed
+
+
 # Technical columns of the raw ("users") and work ("logbook") tables: every column is an entity (group technical) named prefix_name.
 # raw : technical_raw_id (key), technical_import_date, technical_modification_date, technical_import_source, technical_import_profile
 # work: technical_work_id (key), technical_raw_id (raw row it comes from), technical_import_date, technical_modification_date, technical_import_source

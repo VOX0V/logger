@@ -36,6 +36,17 @@ def _env_int(name, default):
         raise SetupError(f"{name} doit être un nombre entier.")
 
 
+def _env_secret(name):
+    """Valeur de NAME ou, si NAME_FILE est défini, contenu de ce fichier (secret Docker/systemd gardé hors du volume de données)."""
+    path = os.environ.get(f"{name}_FILE")
+    if path:
+        try:
+            return Path(path).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise SetupError(f"{name}_FILE illisible : {exc}")
+    return os.environ.get(name, "")
+
+
 def _check_secret_key(value):
     if len(value or "") < 32:
         raise SetupError("SECRET_KEY trop courte (32 caractères minimum). Laisse la variable vide : une clé aléatoire sera générée et "
@@ -67,9 +78,9 @@ def create_app(test_config=None, *, require_admin=True):
     absolute_hours = _env_int("SESSION_ABSOLUTE_HOURS", 12)
     app.config.from_mapping(
         PRODUCTION=production,
-        SECRET_KEY=os.environ.get("SECRET_KEY") or None,
+        SECRET_KEY=_env_secret("SECRET_KEY") or None,
         ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME", "admin"),
-        ADMIN_PASSWORD=os.environ.get("ADMIN_PASSWORD", ""),
+        ADMIN_PASSWORD=_env_secret("ADMIN_PASSWORD"),
         APPDATA_DIR=os.environ.get("APPDATA_DIR", str(base / "appdata")),
         USERS_DIR=os.environ.get("USERS_DIR", str(base / "users")),
         # cookies de session
@@ -87,10 +98,13 @@ def create_app(test_config=None, *, require_admin=True):
         HSTS_ENABLED=_env_bool("HSTS_ENABLED", False),
         CSP_REPORT_ONLY=_env_bool("CSP_REPORT_ONLY", False),
         SECURITY_LOG_RETENTION_DAYS=_env_int("SECURITY_LOG_RETENTION_DAYS", 180),
+        STATUS_API_TOKEN=_env_secret("STATUS_API_TOKEN"),      # vide = API de statut désactivée
     )
     if test_config:
         app.config.update(test_config)
     app.config["APP_VERSION"] = (base / "VERSION").read_text().strip()
+    if app.config["STATUS_API_TOKEN"] and len(app.config["STATUS_API_TOKEN"]) < 32:
+        raise SetupError("STATUS_API_TOKEN trop court (32 caractères minimum, aléatoire : python -c \"import secrets; print(secrets.token_hex(32))\").")
 
     if not app.logger.handlers:
         handler = logging.StreamHandler()
@@ -121,6 +135,7 @@ def create_app(test_config=None, *, require_admin=True):
     from .manual import manual_bp
     from .export import export_bp
     from .securityview import security_bp
+    from .status import early_checks, status_bp
     from .entities import entities_bp
     from .profiles_admin import profiles_bp
     from .staging import review_bp
@@ -128,6 +143,7 @@ def create_app(test_config=None, *, require_admin=True):
 
     Path(app.config["USERS_DIR"]).mkdir(parents=True, exist_ok=True)
 
+    app.before_request(early_checks)                  # cloisonnement des ports (API de statut sur 8001 seulement)
     app.before_request(load_logged_in_user)           # avant CSRFProtect : g.user/g.csp_nonce existent pour les pages d'erreur
     csrf.init_app(app)
 
@@ -151,7 +167,7 @@ def create_app(test_config=None, *, require_admin=True):
             log_event("admin_bootstrap", username=app.config["ADMIN_USERNAME"], reason="créé depuis la configuration d'environnement")
     app.config["ADMIN_PASSWORD"] = ""                 # ne reste pas en mémoire de configuration une fois l'initialisation faite
 
-    for blueprint in (auth_bp, accounts_bp, converter_bp, yaml_bp, main_bp, audit_bp, reports_bp, breakdown_bp, worldmap_bp, graph_bp, hubs_bp, manual_bp, export_bp, security_bp, entities_bp, profiles_bp, review_bp):
+    for blueprint in (auth_bp, accounts_bp, converter_bp, yaml_bp, main_bp, audit_bp, reports_bp, breakdown_bp, worldmap_bp, graph_bp, hubs_bp, manual_bp, export_bp, security_bp, entities_bp, profiles_bp, review_bp, status_bp):
         app.register_blueprint(blueprint)
 
     @app.route("/healthz")
@@ -178,7 +194,7 @@ def create_app(test_config=None, *, require_admin=True):
         headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
         if request.endpoint != "static":
             headers.setdefault("Cache-Control", "no-store")
-        if app.config["HSTS_ENABLED"] and request.is_secure:
+        if app.config["HSTS_ENABLED"]:                # derrière un proxy TLS l'app voit du HTTP : envoyé dès que demandé (ignoré par les navigateurs en HTTP clair)
             headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         return response
 

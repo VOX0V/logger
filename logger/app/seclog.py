@@ -6,6 +6,8 @@ Tables dans appdata/db/users.db :
 
 Jamais de mot de passe, cookie, jeton CSRF ou secret dans ces tables ni dans les logs.
 """
+import hashlib
+import hmac
 import ipaddress
 import json
 import re
@@ -50,6 +52,21 @@ def client_ip():
 
 def normalize_username(username):
     return clean(username, 64).strip().lower()
+
+
+def _tag(name):
+    key = str(current_app.config.get("SECRET_KEY") or "").encode("utf-8")
+    return hmac.new(key, name.encode("utf-8"), hashlib.sha256).hexdigest()[:8]
+
+
+def display_username(name, account=None):
+    """Nom à écrire dans le journal pour une tentative de connexion : le compte réel s'il existe, sinon une empreinte courte.
+    Ce qui est saisi dans un champ « utilisateur » est parfois un mot de passe : il ne doit jamais être enregistré tel quel."""
+    if account is None:
+        from .accounts import get_account_by_username
+        from .db import valid_username
+        account = get_account_by_username(name) if valid_username(name) else None
+    return account["username"] if account else f"unknown:{_tag(name)}"
 
 
 def init_security_tables(conn):
