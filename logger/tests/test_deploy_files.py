@@ -19,10 +19,9 @@ def test_dockerfile_runs_unprivileged_with_pinned_requirements():
             assert "==" in line, f"dépendance non épinglée : {line}"
 
 
-def test_compose_binds_localhost_and_drops_capabilities():
+def test_compose_drops_capabilities():
     compose = read("docker-compose.yml")
-    assert "127.0.0.1" in compose and "cap_drop" in compose and "no-new-privileges" in compose
-    assert '"8000:8000"' not in compose
+    assert "cap_drop" in compose and "no-new-privileges" in compose
 
 
 def test_env_example_has_no_default_credentials():

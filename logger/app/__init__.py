@@ -24,6 +24,10 @@ class SetupError(RuntimeError):
     """Configuration de démarrage dangereuse ou incomplète : l'application refuse de démarrer."""
 
 
+# icônes de l'app (favicon, widget Homepage…) : seuls fichiers lisibles depuis une autre origine
+ICON_FILES = {"logo.svg", "icon-512.png", "icon-192.png", "icon-180.png"}
+
+
 def _env_bool(name, default):
     value = os.environ.get(name)
     return default if value is None else value.strip().lower() in {"1", "true", "yes", "on"}
@@ -98,13 +102,11 @@ def create_app(test_config=None, *, require_admin=True):
         HSTS_ENABLED=_env_bool("HSTS_ENABLED", False),
         CSP_REPORT_ONLY=_env_bool("CSP_REPORT_ONLY", False),
         SECURITY_LOG_RETENTION_DAYS=_env_int("SECURITY_LOG_RETENTION_DAYS", 180),
-        STATUS_API_TOKEN=_env_secret("STATUS_API_TOKEN"),      # vide = API de statut désactivée
+        STATUS_API=_env_bool("STATUS_API", False),            # API de statut (port 8001) : désactivée par défaut
     )
     if test_config:
         app.config.update(test_config)
     app.config["APP_VERSION"] = (base / "VERSION").read_text().strip()
-    if app.config["STATUS_API_TOKEN"] and len(app.config["STATUS_API_TOKEN"]) < 32:
-        raise SetupError("STATUS_API_TOKEN trop court (32 caractères minimum, aléatoire : python -c \"import secrets; print(secrets.token_hex(32))\").")
 
     if not app.logger.handlers:
         handler = logging.StreamHandler()
@@ -191,7 +193,8 @@ def create_app(test_config=None, *, require_admin=True):
         headers.setdefault("Referrer-Policy", "same-origin")
         headers.setdefault("Permissions-Policy", "accelerometer=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=()")
         headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-        headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        icon = request.endpoint == "static" and (request.view_args or {}).get("filename") in ICON_FILES
+        headers.setdefault("Cross-Origin-Resource-Policy", "cross-origin" if icon else "same-origin")
         if request.endpoint != "static":
             headers.setdefault("Cache-Control", "no-store")
         if app.config["HSTS_ENABLED"]:                # derrière un proxy TLS l'app voit du HTTP : envoyé dès que demandé (ignoré par les navigateurs en HTTP clair)

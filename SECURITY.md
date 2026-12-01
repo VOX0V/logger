@@ -1,4 +1,4 @@
-# Sécurité — Logger 0.5.0
+# Sécurité — Logger 0.5.1
 
 ## Modèle de menace (résumé)
 
@@ -43,10 +43,16 @@ téléversés malveillants, injection de contenu (CSS/formules), exposition rés
 - **Mot de passe provisoire** : tant qu'il n'est pas changé, les actions du profil (e-mail, identité, qualifications, image de licence) sont refusées côté serveur, pas seulement la navigation.
 - **Récupération** : `manage.py activate`, `manage.py set-role`, `manage.py purge-deleted`.
 - **HSTS** : envoyé dès que `HSTS_ENABLED=1`, y compris derrière un proxy TLS (l'application y voit du HTTP).
-- **Secrets** : `SECRET_KEY_FILE`, `ADMIN_PASSWORD_FILE` et `STATUS_API_TOKEN_FILE` lisent la valeur dans un fichier.
+- **Secrets** : `SECRET_KEY_FILE` et `ADMIN_PASSWORD_FILE` lisent la valeur dans un fichier.
 - **Proxy** : un avertissement est écrit dans les logs si `X-Forwarded-For` arrive alors que `TRUSTED_PROXIES=0`.
-- **API de statut** (`GET /api/status`, port 8001, lecture seule) : désactivée sans `STATUS_API_TOKEN` (32 caractères minimum), jeton « Bearer » comparé en temps constant, refus journalisés (`status_api_denied`, au plus une fois par minute), données agrégées sans nom d'utilisateur. Le cloisonnement des ports est fait par l'application : sur 8001 seule cette route existe, sur 8000 elle répond 404. Ne jamais router le port 8001 par le proxy ou le tunnel.
+- **API de statut** (`GET /api/status`, port 8001, lecture seule) : voir la version 0.5.1 ci-dessous.
 - Non traité (à faire à la main) : épinglage par empreinte de l'image de base et des actions GitHub (nécessite l'accès au registre).
+
+## Changements de la version 0.5.1
+
+- **API de statut simplifiée** : plus de jeton. Désactivée par défaut (`STATUS_API=false`), activée par `STATUS_API=true`. Elle reste cloisonnée par port (répond sur 8001 seulement, 404 sur 8000). Risque assumé : toute machine qui atteint le port 8001 lit des agrégats (version, nombre de vols, heures, dates d'import, compteurs de sécurité) ; aucun nom d'utilisateur ni détail de vol. Ne jamais router le port 8001 par le proxy ou le tunnel.
+- **Ports publiés** : le compose publie 8000 et 8001 sur toutes les interfaces (`LOGGER_BIND`, `LOGGER_PORT`, `STATUS_BIND` et `STATUS_HOST_PORT` supprimés). Un appareil du réseau local joint donc l'application sans passer par Authelia ni CrowdSec ; elle reste protégée par sa propre connexion. Vérifier qu'aucune redirection de port du routeur ne vise 8000 ou 8001.
+- **Icônes** : `logo.svg` et `icon-*.png` sont servis sans connexion avec `Cross-Origin-Resource-Policy: cross-origin` (tous les autres fichiers restent `same-origin`).
 
 ## Signaler une vulnérabilité
 

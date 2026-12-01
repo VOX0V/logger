@@ -1,13 +1,11 @@
 """API de statut en lecture seule : GET /api/status, servie UNIQUEMENT sur le port dédié 8001 (jamais sur le port 8000).
 
-- Désactivée tant que STATUS_API_TOKEN n'est pas défini (32 caractères minimum) : tout répond 404.
-- Authentification : en-tête « Authorization: Bearer <jeton> » (comparaison en temps constant).
+- Désactivée par défaut : STATUS_API=true dans .env pour l'activer (sinon tout répond 404). Pas de jeton.
 - Données agrégées de tous les comptes, sans aucun nom d'utilisateur ni donnée de vol détaillée.
 - Cloisonnement par port : sur 8001 seule cette route existe ; sur 8000 elle répond 404 (elle ne passe donc jamais
-  par le reverse proxy / le tunnel si celui-ci ne pointe que vers 8000).
+  par le reverse proxy / le tunnel tant que ceux-ci ne pointent que vers 8000).
 - Résultat mis en cache 30 s (un client qui interroge souvent ne recalcule pas les totaux à chaque requête).
 """
-import hmac
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -16,14 +14,14 @@ from flask import Blueprint, Response, current_app, jsonify, request
 
 from . import fields as efields
 from .db import accounts_connect, user_root
-from .seclog import log_event, utc_iso
+from .seclog import utc_iso
 
 STATUS_PORT = 8001
 CACHE_SECONDS = 30
 HOUR_MEASURES = ("total", "single_engine", "multi_engine", "ifr")     # mesures de graph/10_hours.yml (copie éditée prise en compte)
 _STARTED = time.time()
 _cache = {"key": None, "at": 0.0, "data": None}
-_state = {"proxy_warned": False, "denied_logged": 0.0}
+_state = {"proxy_warned": False}
 
 status_bp = Blueprint("status", __name__)
 
@@ -145,22 +143,8 @@ def snapshot():
     return _cache["data"]
 
 
-def _denied():
-    """401 ; l'événement n'est journalisé qu'une fois par minute (pas d'inondation du journal)."""
-    now = time.time()
-    if now - _state["denied_logged"] > 60:
-        _state["denied_logged"] = now
-        log_event("status_api_denied", "denied")
-    return Response("Unauthorized.", status=401, mimetype="text/plain", headers={"WWW-Authenticate": 'Bearer realm="logger-status"'})
-
-
 @status_bp.route("/api/status")
 def status():
-    token = current_app.config.get("STATUS_API_TOKEN") or ""
-    if not token:
+    if not current_app.config.get("STATUS_API"):
         return _not_found()
-    header = request.headers.get("Authorization", "")
-    given = header[7:].strip() if header[:7].lower() == "bearer " else ""
-    if not hmac.compare_digest(given.encode("utf-8"), token.encode("utf-8")):
-        return _denied()
     return jsonify(snapshot())

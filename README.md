@@ -61,17 +61,21 @@ Exemple nginx (`TRUSTED_PROXIES=1`) — `X-Forwarded-For` doit être *ajouté* p
         client_max_body_size 50m;
     }
 
-Sans proxy et en HTTP sur un réseau local de confiance : `LOGGER_BIND=0.0.0.0` et `COOKIE_SECURE=0` (avertissement au démarrage). Ne jamais exposer ce mode sur Internet.
+Accès direct en HTTP sur un réseau local de confiance (le compose publie le port 8000) : `COOKIE_SECURE=0` dans `.env` (avertissement au démarrage). Ne jamais exposer ce mode sur Internet.
 
 Si, derrière HTTPS, chaque formulaire répond « jeton de sécurité expiré » : le proxy ne transmet pas `X-Forwarded-Proto` / `X-Forwarded-Host`, ou `TRUSTED_PROXIES` ne vaut pas le nombre de proxies réels.
 
 ## API de statut
 
-`GET /api/status` (lecture seule) sur le **port 8001**, désactivée tant que `STATUS_API_TOKEN` (32 caractères minimum) n'est pas défini :
+`GET /api/status` (lecture seule, sans jeton) sur le **port 8001**, désactivée par défaut : mets `STATUS_API=true` dans `.env` puis recrée le conteneur. Adresse : `http://IP-du-serveur:8001/api/status`.
 
-    curl -H "Authorization: Bearer <jeton>" http://127.0.0.1:8001/api/status
+Réponse JSON agrégée (tous comptes, sans nom d'utilisateur). Champs utiles pour Homepage : `version`, `uptime_seconds`, `accounts.total`, `logbook.flights`, `logbook.hours.total`, `logbook.hours.ifr`, `logbook.last_flight_date`, `activity.last_import_at`, `activity.last_conversion_at`, `security.failed_logins_24h`. Mise en cache 30 s.
 
-Réponse JSON agrégée (tous comptes, sans nom d'utilisateur) : version, durée de fonctionnement, nombre de comptes, nombre de vols, heures (`total`, `single_engine`, `multi_engine`, `ifr`), dates du dernier vol, du dernier import et de la dernière conversion, compteurs de sécurité sur 24 h. Mise en cache 30 s. Le port 8001 n'est publié que sur `STATUS_BIND` (127.0.0.1 par défaut) : **ne le route jamais par le proxy ou le tunnel** (sur le port 8000 la route répond 404).
+Le port 8001 n'a pas d'authentification : ne le route **jamais** par le proxy ou le tunnel (sur le port 8000 la route répond 404).
+
+## Icône
+
+`/static/logo.svg` (favicon) et `/static/icon-512.png`, `icon-192.png`, `icon-180.png` sont servis sans connexion et lisibles depuis une autre origine : par exemple `http://IP-du-serveur:8000/static/icon-512.png` pour le widget Homepage. Le logo de l'en-tête ramène au logbook.
 
 ## Sécurité
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1 — Simpler status API, ports, icon
+
+- **Status API**: no more token. Disabled by default; `STATUS_API=true` in `.env` enables it. Still served only on port 8001 (404 on 8000). `STATUS_API_TOKEN` and its 401/journal event are gone.
+- **Compose**: ports `8000:8000` and `8001:8001`; `LOGGER_BIND`, `LOGGER_PORT`, `STATUS_BIND` and `STATUS_HOST_PORT` removed. An optional `image:` line (commented) points to the published image. `tests/test_deploy_files.py` updated accordingly.
+- **Icon**: new logo (`static/logo.svg`, `icon-512.png`, `icon-192.png`, `icon-180.png`) shown left of "Logger" in the header; clicking it opens the logbook. Used as favicon and apple-touch-icon. These files are readable cross-origin (`Cross-Origin-Resource-Policy: cross-origin`) so they can be used as the Homepage widget image.
+- `.env.example`: `COOKIE_SECURE=0` is documented for direct HTTP access on the LAN.
+- `SECURITY.md`, README and the model document updated. Tests were neither run nor extended.
+- `VERSION` is now 0.5.1.
+
 ## 0.5.0 — Security hardening and read-only status API (port 8001)
 
 - **Status API**: `GET /api/status` on a dedicated port (8001), read-only, disabled unless `STATUS_API_TOKEN` (32 characters minimum) is set, `Authorization: Bearer` token. It returns the version, process uptime, account counts, number of flights and total hours (the `total`, `single_engine`, `multi_engine` and `ifr` measures of the Graph files, summed over all accounts), the date of the last flight, the last import and the last conversion (from the journals), and security counters (last login, failed logins and alerts over 24 h). No user name or flight detail is returned. Result cached for 30 s. The two ports are separated by the application: on 8001 only this route exists, on 8000 it answers 404. Do not route 8001 through the proxy or tunnel.
