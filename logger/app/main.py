@@ -293,6 +293,13 @@ def _logbook_context():
     year_grand={y:_grand_totals(year_summaries[y],engine_keys) for y in years}
     return dict(layout=layout,columns=columns,years=years,year_pages=year_pages,year_summaries=year_summaries,year_grand=year_grand,year_page_offset=year_page_offset)
 
+def _user_email():
+    user=g.user
+    if not user: return ""
+    value=user["email"] if hasattr(user,"keys") and "email" in user.keys() else getattr(user,"email","")
+    return value or ""
+
+
 @main_bp.route("/logbook")
 @login_required
 def logbook():
@@ -303,7 +310,7 @@ def logbook():
     web_pages=[]
     for i,rows in enumerate(ctx["year_pages"].get(active_year,[])):
         number=(ctx["year_page_offset"][active_year]+i)*2+int(ctx["layout"].get("first_page_number",2))
-        web_pages.append(web_page(ctx["layout"],active_year,rows,ctx["year_summaries"][active_year][i],ctx["year_grand"][active_year][i],number,g.user.email or "",_hours1,_two))
+        web_pages.append(web_page(ctx["layout"],active_year,rows,ctx["year_summaries"][active_year][i],ctx["year_grand"][active_year][i],number,_user_email(),_hours1,_two))
     return render_template("logbook.html",layout=ctx["layout"],years=years,active_year=active_year,web_pages=web_pages)
 
 @main_bp.route("/logbook/pdf")
@@ -314,9 +321,7 @@ def logbook_pdf():
     years=ctx["years"] if requested=="all" else ([requested] if requested in ctx["years"] else [])
     if not years:
         flash("No data to export for this year."); return redirect(url_for("main.logbook"))
-    user=g.user
-    email=(user["email"] if hasattr(user,"keys") and "email" in user.keys() else getattr(user,"email","")) if user else ""
-    try: pdf=build_logbook_pdf(ctx,years,email or "")
+    try: pdf=build_logbook_pdf(ctx,years,_user_email())
     except ValueError as exc:
         flash(str(exc)); return redirect(url_for("main.logbook"))
     name=f"{current_username()}_logbook_{'all-years' if requested=='all' else requested}.pdf"
