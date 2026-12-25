@@ -7,6 +7,7 @@ from . import fields as efields
 from .importer import importable_rows
 from .import_profiles import list_profiles, load_profile, ensure_profile_columns, detect_profile, load_entities
 from .db import safe_identifier, connect, logbook_connect, user_root, current_username, PRIMARY_KEYS
+from .logbook_grid import web_page
 from .config import load_config, configurable_columns, load_logbook_layout, logbook_columns, load_data_view, load_logbook_view
 from .converter import refresh_logbook, list_logbook_rows, update_logbook_cell, update_logbook_date_part
 from .models import import_rows, reset_raw_db, reset_work_db
@@ -275,7 +276,8 @@ def _logbook_context():
         y=str(item.get("year") or "No date")
         by_year.setdefault(y,[]).append(item)
     years=sorted(by_year,key=lambda v:(v.isdigit(),v))   # croissant ; "Sans date" en premier (à gauche)
-    year_pages={y:[by_year[y][i:i+30] for i in range(0,len(by_year[y]),30)] for y in years}
+    per_page=int(layout.get("rows_per_page",30))
+    year_pages={y:[by_year[y][i:i+per_page] for i in range(0,len(by_year[y]),per_page)] for y in years}
     numeric_keys=[c["key"] for c in columns if c["numeric"]]
     label_key=next((c["key"] for c in columns if c["key"]=="remarks"),columns[-1]["key"] if columns else "id")
     # Les totaux se suivent d'année en année : on parcourt les années dans l'ordre chronologique et le
@@ -287,7 +289,7 @@ def _logbook_context():
             year_summaries[y],_=_page_summary_rows(year_pages[y],numeric_keys,label_key); year_page_offset[y]=0; continue
         year_summaries[y],carry=_page_summary_rows(year_pages[y],numeric_keys,label_key,carry)
         year_page_offset[y]=pages_before; pages_before+=len(year_pages[y])
-    engine_keys=[c["key"] for c in columns if c["numeric"] and c.get("group") in ("single_engine","multi_engine")]
+    engine_keys=[c["key"] for c in columns if c["numeric"] and c.get("grand_total")]
     year_grand={y:_grand_totals(year_summaries[y],engine_keys) for y in years}
     return dict(layout=layout,columns=columns,years=years,year_pages=year_pages,year_summaries=year_summaries,year_grand=year_grand,year_page_offset=year_page_offset)
 
@@ -298,8 +300,11 @@ def logbook():
     requested=request.args.get("year","")
     current=str(datetime.now().year)
     active_year=requested if requested in years else (current if current in years else (years[-1] if years else ""))
-    only=lambda d:{active_year:d[active_year]} if active_year in d else {}   # on n'envoie au navigateur que l'année affichée
-    return render_template("logbook.html",layout=ctx["layout"],columns=ctx["columns"],years=years,year_pages=only(ctx["year_pages"]),year_summaries=only(ctx["year_summaries"]),year_grand=only(ctx["year_grand"]),active_year=active_year,year_page_offset=ctx["year_page_offset"])
+    web_pages=[]
+    for i,rows in enumerate(ctx["year_pages"].get(active_year,[])):
+        number=(ctx["year_page_offset"][active_year]+i)*2+int(ctx["layout"].get("first_page_number",2))
+        web_pages.append(web_page(ctx["layout"],active_year,rows,ctx["year_summaries"][active_year][i],ctx["year_grand"][active_year][i],number,g.user.email or "",_hours1,_two))
+    return render_template("logbook.html",layout=ctx["layout"],years=years,active_year=active_year,web_pages=web_pages)
 
 @main_bp.route("/logbook/pdf")
 @login_required

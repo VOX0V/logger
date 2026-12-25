@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Logbook headers, columns, totals and footer are now read from logbook_layout.yml (web and PDF).
+- Added cross-country Co-Pilot columns and a single Instruction column.
+
 ## 0.5.1 — Simpler status API, ports, icon
 
 - **Status API**: no more token. Disabled by default; `STATUS_API=true` in `.env` enables it. Still served only on port 8001 (404 on 8000). `STATUS_API_TOKEN` and its 401/journal event are gone.
