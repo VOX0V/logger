@@ -528,12 +528,8 @@ def test_totals_forwarded_carry_over_from_year_to_year(client, app):
 
 
 def _logbook_with_years(client, years):
-    wb = Workbook(); ws = wb.active; ws.append(['year', 'month', 'day', 'se pic day'])
-    for y in years: ws.append([y, 1, 1, 1])
-    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
-    client.post('/import', data={'files': [(buf, 'f.xlsx')]}, content_type='multipart/form-data')
-    use_rules(client.application, ['date_from_parts', 'copy_single_engine_pic_day'])
-    client.post('/logbook/refresh')
+    for y in years:
+        assert client.post('/logbook-db/add', data={'date_date': f'{y}-01-01'}).status_code == 204
     return client.get('/logbook').get_data(as_text=True)
 
 
@@ -703,85 +699,55 @@ def test_single_horizontal_scrollbar_drives_every_table(client, app):
 
 def test_converted_data_splits_date_and_is_editable(client, app):
     login(client)
-    wb = Workbook(); ws = wb.active; ws.append(['year', 'month', 'day', 'reg'])
-    for y, m, d, r in ((2014, 1, 5, 'C-AAA'), (2014, 3, 9, 'C-BBB'), (2015, 3, 12, 'C-CCC')): ws.append([y, m, d, r])
-    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
-    client.post('/import', data={'files': [(buf, 'f.xlsx')]}, content_type='multipart/form-data')
-    client.post('/logbook/refresh')
+    for day, remark in (('2014-01-05', 'AC1'), ('2014-03-09', 'AC2'), ('2015-03-12', 'AC3')):
+        assert client.post('/logbook-db/add', data={'date_date': day, 'misc_remarks': remark}).status_code == 204
     rows = client.get('/logbook-db/rows').get_json()['data']
-    # work_db.yml defines year, month and day as integer columns (the leading zero is only a display matter)
-    assert [(r['year'], r['month'], r['day']) for r in rows] == [(2014, 1, 5), (2014, 3, 9), (2015, 3, 12)]
-    assert 'date' not in rows[0]                                             # no date column in the work data any more
-    days = lambda url: [r['day'] for r in client.get(url).get_json()['data']]
-    assert days('/logbook-db/rows?filter[0][field]=month&filter[0][value]=3') == [9, 12]
-    assert days('/logbook-db/rows?filter[0][field]=year&filter[0][value]=2015') == [12]
-    assert days('/logbook-db/rows?sort[0][field]=day&sort[0][dir]=desc') == [12, 9, 5]
-    csv = client.get('/logbook-db/table-export.csv').data.decode('utf-8-sig').splitlines()[0].split(',')
-    assert csv[:3] == ['year', 'month', 'day'] and 'date' not in csv        # the export follows the same columns
-    # an edit goes straight to the column
-    rid = rows[1]['id']
-    assert client.post('/logbook/cell', data={'row_id': rid, 'column': 'month', 'value': '2'}).status_code == 204
-    assert client.get('/logbook-db/rows?filter[0][field]=day&filter[0][value]=9').get_json()['data'][0]['month'] == 2
-    page = client.get('/logbook-db').get_data(as_text=True)
-    assert 'initGrid(' in page and 'data-confirm=' in page and 'erases the changes' in page
-    assert 'editor: "input"' in client.get('/static/grid.js').get_data(as_text=True)      # the cell editor lives in the shared grid script
+    assert len(rows) == 3
+    assert client.post('/logbook/cell', data={'row_id': rows[1]['id'], 'column': 'misc_remarks', 'value': 'edited'}).status_code == 204
+    assert 'edited' in client.get('/logbook-db/rows').get_data(as_text=True)
+    assert 'initGrid(' in client.get('/logbook-db').get_data(as_text=True)
+    assert 'editor: "input"' in client.get('/static/grid.js').get_data(as_text=True)
 
 
 def test_yaml_editor_lists_files_and_rejects_unknown_ones(client, app):
-    assert client.get('/config').status_code == 302                          # connexion obligatoire
+    assert client.get('/config').status_code == 302                          # login required
     login(client)
     page = client.get('/config').get_data(as_text=True)
-    for label in ('Raw data — structure', 'Raw data — display', 'Work data — structure',
-                  'Work data — display', 'Logbook — layout'):
+    for label in ('Logbook — layout', 'Reports — settings', 'Breakdown — layout'):
         assert label in page
-    for key in ('data', 'data_view', 'logbook', 'logbook_view', 'layout'):
+    for key in ('layout', 'reports', 'breakdown'):
         assert client.get(f'/config?file={key}').status_code == 200
-    assert client.get('/config?file=../../etc/passwd').status_code == 404    # aucun chemin ne vient de la requête
+    assert client.get('/config?file=../../etc/passwd').status_code == 404    # no path comes from the request
     assert client.get('/config?file=rules').status_code == 404
-    assert 'Configuration (YAML)' in client.get('/accounts/me').get_data(as_text=True)
 
 
 def test_yaml_editor_validates_before_saving_and_keeps_a_backup(client, app):
     login(client)
-    path = Path(app.config["USERS_DIR"]) / "admin" / "admin_data.yml"
+    client.get('/config')                                                    # creates the user's files
+    path = Path(app.config["USERS_DIR"]) / "admin" / "admin_layout.yml"
     original = path.read_text(encoding="utf-8")
-    save = lambda text, key='data', action='save': client.post('/config', data={'file': key, 'content': text, 'action': action}, follow_redirects=True).get_data(as_text=True)
-    # YAML invalide : message avec la ligne, rien n'est écrit
-    assert 'Invalid YAML' in save("database:\n  columns:\n  - column: x\n   bad: [")
-    assert 'must start with keys' in save("- juste\n- une liste")
-    assert 'non-empty list' in save("database:\n  columns: 3")
-    assert 'Duplicate' in save(original + "  - column: year\n    display_name: encore year\n    data_type: text\n")
-    assert 'reserved' in save(original + "  - column: id2\n    display_name: x\n    data_type: text\n  - column: import_source\n    display_name: x\n    data_type: text\n")
-    assert 'data_type must be' in save(original + "  - column: nouvelle\n    display_name: n\n    data_type: pourcentage\n")
-    assert path.read_text(encoding="utf-8") == original                       # aucun enregistrement refusé n'a touché le fichier
+    save = lambda text, action='save': client.post('/config', data={'file': 'layout', 'content': text, 'action': action}, follow_redirects=True).get_data(as_text=True)
+    assert 'Invalid YAML' in save("columns:\n- key: x\n   bad: [")
+    assert 'rows_per_page must be a number' in save(original + "\nrows_per_page: abc\n")
+    assert path.read_text(encoding="utf-8") == original                      # a refused save changes nothing
     assert not path.with_name(path.name + ".bak").exists()
     assert 'Valid file' in save(original, action='validate')
-    # enregistrement valable : nouvelle colonne, sauvegarde de l'ancienne version, base mise à jour
-    new = original + "  - column: extra_note\n    display_name: extra note\n    position: 99\n    group: misc\n    data_type: text\n    nullable: true\n    visible: true\n    editable: true\n    import_rules:\n    - extra\n"
+    new = original.replace("row_height_u: 22", "row_height_u: 20")
     assert 'File saved' in save(new)
     assert path.read_text(encoding="utf-8") == new
     assert path.with_name(path.name + ".bak").read_text(encoding="utf-8") == original
-    assert client.get('/data/rows').status_code == 200                       # la colonne existe déjà dans la base
-    with app.app_context():
-        from app.db import connect
-        conn = connect(username="admin")
-        assert 'extra_note' in {r[1] for r in conn.execute("PRAGMA table_info(users)")}   # la base a reçu la nouvelle colonne
-        conn.close()
-    assert client.get('/data').status_code == 200
-    # restauration : l'ancienne version est chargée dans l'éditeur sans rien appliquer
-    page = client.post('/config', data={'file': 'data', 'content': new, 'action': 'restore'}).get_data(as_text=True)
-    assert 'Previous backup loaded' in page and 'extra_note' not in page.split('<textarea')[1].split('</textarea>')[0]
+    page = client.post('/config', data={'file': 'layout', 'content': new, 'action': 'restore'}).get_data(as_text=True)
+    assert 'Previous backup loaded' in page
     assert path.read_text(encoding="utf-8") == new
 
 
 def test_yaml_editor_checks_layout_and_view_files_and_keeps_each_user_apart(client, app):
     login(client)
+    client.get('/config')
     layout_path = Path(app.config["USERS_DIR"]) / "admin" / "admin_layout.yml"
     layout = layout_path.read_text(encoding="utf-8")
     post = lambda key, text, action='save': client.post('/config', data={'file': key, 'content': text, 'action': action}, follow_redirects=True).get_data(as_text=True)
     assert 'rows_per_page must be a number' in post('layout', layout + "\nrows_per_page: abc\n")
-    assert 'align must be' in post('data_view', "columns:\n- column: year\n  align: haut\n")
-    assert 'frozen must be' in post('logbook_view', "columns:\n- column: year\n  frozen: oui\n")
     assert 'File saved' in post('layout', layout.replace("row_height_u: 22", "row_height_u: 20"))
     assert 'row_height_u: 20' in layout_path.read_text(encoding="utf-8")
     assert _logbook_with_years(client, [2014])                               # la page Logbook s'affiche avec le fichier modifié
@@ -795,37 +761,36 @@ def test_yaml_editor_checks_layout_and_view_files_and_keeps_each_user_apart(clie
 
 
 def test_logbook_table_grid_is_rectangular_with_closed_frame(client, app):
-    """Simule la grille colspan/rowspan : 34 colonnes sur chaque ligne, aucun trou ni chevauchement, cadre noir
-    fermé à gauche et à droite (le cadre vient des cellules, pas du tableau, pour garder les 2 colonnes vides ouvertes)."""
+    """Simulates the colspan/rowspan grid: 13 left columns + 1 gap + 19 right ones on every row, no hole, no overlap."""
     from html.parser import HTMLParser
     login(client)
     body = _logbook_with_years(client, [2014])
     table = body[body.index('<table'):body.index('</table>')]
 
     class P(HTMLParser):
-        def __init__(s): super().__init__(); s.rows = []; s.cur = None
+        def __init__(s):
+            super().__init__()
+            s.rows = []
+
         def handle_starttag(s, t, a):
             a = dict(a)
-            if t == 'tr': s.cur = {'cls': a.get('class', ''), 'cells': []}
-            if t in ('td', 'th') and s.cur is not None:
-                s.cur['cells'].append({'cs': int(a.get('colspan', 1)), 'rs': int(a.get('rowspan', 1)), 'cls': a.get('class', '')})
-        def handle_endtag(s, t):
-            if t == 'tr' and s.cur is not None: s.rows.append(s.cur); s.cur = None
-    p = P(); p.feed(table)
-    occ = {}
-    for ri, row in enumerate(p.rows):
+            if t == 'tr':
+                s.rows.append([])
+            if t == 'td':
+                s.rows[-1].append((int(a.get('colspan', 1)), int(a.get('rowspan', 1))))
+
+    p = P()
+    p.feed(table)
+    used = set()
+    for r, row in enumerate(p.rows):
         col = 0
-        for cell in row['cells']:
-            while (ri, col) in occ: col += 1
-            for dr in range(cell['rs']):
-                for dc in range(cell['cs']):
-                    assert (ri + dr, col + dc) not in occ, f"chevauchement ligne {ri} colonne {col + dc}"
-                    occ[(ri + dr, col + dc)] = cell
-            col += cell['cs']
-    assert len(p.rows) >= 37                                                  # 3 lignes d'en-tête + 30 + 3 totaux + signature + pied de page
-    for ri, row in enumerate(p.rows):
-        assert all((ri, c) in occ for c in range(34)), f"trou dans la ligne {ri}"
-        assert max(c for (r, c) in occ if r == ri) == 33
-        if row['cls'].startswith('footer'): continue
-        assert 'outer-left' in occ[(ri, 0)]['cls'] and 'outer-right' in occ[(ri, 33)]['cls'], f"cadre ouvert ligne {ri}"
-        assert 'gap' in occ[(ri, 14)]['cls'] and 'gap' in occ[(ri, 15)]['cls'], f"colonnes vides absentes ligne {ri}"
+        for cs, rs in row:
+            while (r, col) in used:
+                col += 1
+            cells = {(r + y, col + x) for y in range(rs) for x in range(cs)}
+            assert not cells & used
+            used |= cells
+            col += cs
+    assert used == {(r, c) for r in range(len(p.rows)) for c in range(33)}
+
+

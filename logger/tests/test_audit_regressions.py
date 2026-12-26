@@ -72,18 +72,16 @@ def test_migration_refuses_accounts_differing_only_by_case(make_app):
 
 def test_merge_never_mixes_up_flights_whatever_the_order(app):
     from app.merge import merge_context, plan_merge
-    cols = ["year", "month", "day", "type", "registration", "departure", "arrival", "remarks", "flight_number", "block_time"]
-    existing = [{"id": 1, "year": 2024, "month": 5, "day": 3, "type": "B738", "registration": None, "departure": None,
-                 "arrival": None, "remarks": "AC100 YUL-YYZ", "flight_number": "AC100", "block_time": "1.2"}]
-    f100 = {"year": 2024, "month": 5, "day": 3, "type": "B738", "remarks": "AC100 YUL-YYZ", "flight_number": "AC100",
-            "block_time": "1.2", "registration": "C-FAAA"}
-    f200 = {"year": 2024, "month": 5, "day": 3, "type": "B738", "remarks": "AC200 YYZ-YUL", "flight_number": "AC200",
-            "block_time": "1.2", "registration": "C-FBBB"}
+    cols = ["date_date", "aircraft_type", "aircraft_registration", "misc_remarks", "misc_flight_number", "time_flight_decimal"]
+    base = {"date_date": "2024-05-03", "aircraft_type": "B738", "time_flight_decimal": "1.2"}
+    existing = [{**base, "id": 1, "aircraft_registration": None, "misc_remarks": "AC100 YUL-YYZ", "misc_flight_number": "AC100"}]
+    f100 = {**base, "misc_remarks": "AC100 YUL-YYZ", "misc_flight_number": "AC100", "aircraft_registration": "C-FAAA"}
+    f200 = {**base, "misc_remarks": "AC200 YYZ-YUL", "misc_flight_number": "AC200", "aircraft_registration": "C-FBBB"}
     with app.app_context():
         for incoming in ([f100, f200], [f200, f100]):
             inserts, updates, stats = plan_merge([dict(e) for e in existing], [dict(x) for x in incoming], cols, merge_context())
-            assert [i["flight_number"] for i in inserts] == ["AC200"]
-            assert updates == [(1, {"registration": "C-FAAA"})]
+            assert [i["misc_flight_number"] for i in inserts] == ["AC200"]
+            assert updates == [(1, {"aircraft_registration": "C-FAAA"})]
             assert stats["disagreements"] == 0
 
 
@@ -128,5 +126,5 @@ def test_logbook_page_survives_fewer_than_three_color_blocks(app, admin, blocks)
 
 def test_yaml_validation_reports_absurd_nesting_instead_of_crashing():
     from app.yamledit import validate
-    deep = "database:\n  columns: " + "[" * 20000 + "]" * 20000
-    assert "nested" in validate("data", deep)
+    deep = "columns: " + "[" * 20000 + "]" * 20000
+    assert "nested" in validate("layout", deep)

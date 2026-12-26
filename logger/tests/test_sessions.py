@@ -130,5 +130,5 @@ def test_reauth_next_is_never_an_open_redirect(admin, target):
 
 
 def test_fetch_requests_get_401_not_a_redirect(app):
-    r = Web(app).get("/logbook/settings", headers={"Sec-Fetch-Mode": "cors"})
+    r = Web(app).get("/logbook", headers={"Sec-Fetch-Mode": "cors"})
     assert r.status_code == 401

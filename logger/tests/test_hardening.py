@@ -126,7 +126,7 @@ def test_internal_errors_do_not_leak_details(app, admin):
 def test_unexpected_exception_message_is_not_flashed(app, admin, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("SECRET-INTERNAL sqlite path /srv/x")
-    monkeypatch.setattr("app.main.refresh_logbook", boom, raising=False)
+    monkeypatch.setattr("app.main.stage_conversion", boom)
     r = admin.post("/logbook/refresh", headers={"Referer": "https://localhost/"})
     page = admin.get("/logbook-db").get_data(as_text=True)
     assert "SECRET-INTERNAL" not in page and "SECRET-INTERNAL" not in r.get_data(as_text=True)

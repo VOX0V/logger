@@ -7,7 +7,8 @@ import pytest
 from conftest import ADMIN_PW, USER_PW, Web, events
 
 REF = {"Referer": "https://localhost/"}
-PUBLIC = {"auth.login", "auth.logout", "static", "healthz"}
+# status.status has no login on purpose: it only answers on its own port (see app/status.py)
+PUBLIC = {"auth.login", "auth.logout", "static", "healthz", "status.status"}
 TEMPLATES = Path(__file__).resolve().parents[1] / "app" / "templates"
 
 
@@ -63,7 +64,7 @@ def test_templates_have_csrf_everywhere():
         text = path.read_text()
         for m in re.finditer(r'<form\b[^>]*\bmethod=["\']?post["\']?[^>]*>(.{0,80})', text, re.I | re.S):
             assert "csrf_token" in m.group(1), f"{path.name} : formulaire POST sans jeton CSRF"
-    assert text and "X-CSRFToken" in (TEMPLATES / "logbook.html").read_text() and "X-CSRFToken" in (TEMPLATES.parent / "static" / "grid.js").read_text()
+    assert "X-CSRFToken" in (TEMPLATES.parent / "static" / "grid.js").read_text()
 
 
 # ------------------------- autorisations -------------------------
