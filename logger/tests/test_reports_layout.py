@@ -34,5 +34,5 @@ def test_report_settings_of_the_user_override_the_defaults(app, admin):
 def test_logbook_header_labels_keep_line_breaks():
     from app.logbook_grid import build
     layout = yaml.safe_load((DEFAULTS / "logbook_layout.yml").read_text(encoding="utf-8"))
-    sheet = build(layout, "right", "2026", [], [], 0, 3, "", str, str)
+    sheet = build(layout, "right", "2026", [], [], 0, 3, "", lambda value, decimals=1: str(value), str)
     assert any(cell["t"] == "Day and\nNight" for cell in sheet["cells"])

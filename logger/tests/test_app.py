@@ -301,8 +301,8 @@ def test_view_yaml_generated_with_sensible_defaults(client, app):
     with app.app_context():
         from app.config import load_config, load_data_view
         view = load_data_view(load_config('admin'), username='admin')
-    assert view[0]['frozen'] is True
-    assert all(not c['frozen'] for c in view[1:])
+    assert view and all(set(c) == {'column', 'data_type', 'label'} for c in view)
+    assert 'misc_remarks' in [c['column'] for c in view]
 
 
 def test_logbook_page_matches_template_structure(client, app):
