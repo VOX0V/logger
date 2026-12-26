@@ -10,38 +10,17 @@ from xml.sax.saxutils import escape
 from flask import Blueprint, Response, flash, g, redirect, render_template, request, url_for
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib import pagesizes
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .auth import login_required
 from . import fields as efields
+from .config import load_reports
 from .db import logbook_connect
 
 reports_bp = Blueprint("reports", __name__, url_prefix="/reports")
-
-MOIS_FR = {1: "JAN", 2: "FEV", 3: "MAR", 4: "AVR", 5: "MAI", 6: "JUN",
-           7: "JUL", 8: "AOU", 9: "SEP", 10: "OCT", 11: "NOV", 12: "DEC"}
-ME_DAY = ["multi_engine_dual_day", "multi_engine_pic_day", "multi_engine_copi_day"]
-ME_NIGHT = ["multi_engine_dual_night", "multi_engine_pic_night", "multi_engine_copi_night"]
-
-BLACK, GREY, GREY_LT, GREY_BG, WHITE = (colors.black, colors.HexColor("#666666"), colors.HexColor("#CCCCCC"),
-                                        colors.HexColor("#F0F0F0"), colors.white)
-BLUE_NIGHT, BLUE_NIGHT_ALT = colors.HexColor("#D6E8F7"), colors.HexColor("#C2DCEF")
-
-
-def ps(name, bold=False, **kw):
-    d = dict(fontName="Helvetica-Bold" if bold else "Helvetica", fontSize=7.5, textColor=BLACK, leading=10)
-    d.update(kw)
-    return ParagraphStyle(name, **d)
-
-
-S_TITLE = ps("title", True, fontSize=9, spaceAfter=5)
-S_HDR, S_HDR_L = ps("hdr", True, alignment=TA_CENTER), ps("hdr_l", True, alignment=TA_LEFT)
-S_C, S_L, S_R = ps("c", alignment=TA_CENTER), ps("l", alignment=TA_LEFT), ps("r", alignment=TA_RIGHT)
-S_CB, S_LB, S_RB = ps("cb", True, alignment=TA_CENTER), ps("lb", True, alignment=TA_LEFT), ps("rb", True, alignment=TA_RIGHT)
-
 
 def num(v):
     try:
@@ -54,113 +33,127 @@ def text(v):
     return "" if v is None else str(v).strip()
 
 
-MOIS_LONG = {1: "January", 2: "February", 3: "March", 4: "April", 5: "May", 6: "June", 7: "July", 8: "August",
-             9: "September", 10: "October", 11: "November", 12: "December"}
-DAY_COLS = ["single_engine_dual_day", "single_engine_pic_day"] + ME_DAY
-NIGHT_COLS = ["single_engine_dual_night", "single_engine_pic_night"] + ME_NIGHT
+def fill(template, **values):
+    for k, v in values.items():
+        template = template.replace("{" + k + "}", str(v))
+    return template
 
 
-def clean(v):
-    return re.sub(r"\s+", " ", text(v))
+def date_parts(cfg, d):
+    return dict(dd=f"{d.day:02d}", mm=f"{d.month:02d}", yy=str(d.year)[2:], year=d.year, month=cfg["months"][d.month - 1])
 
 
-def fmt_block(val):
-    return f"{val:.1f}" if val else "0.0"
+def total_of(cfg, row, names):
+    """Sum of fields; a name of the "sums" section stands for its list of fields."""
+    return sum(num(row.get(f)) for n in names for f in cfg["sums"].get(n, [n]))
 
 
-def filename_for(year, month, type_code=""):
-    base = f"{month:02d}{MOIS_FR.get(month, f'{month:02d}')}{str(year)[2:]}"
-    return f"{base}-{re.sub(r'[^A-Za-z0-9_-]', '', type_code) or 'ALL'}.pdf"
+def filename_for(cfg, year, month, type_code=""):
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", type_code) or "ALL"
+    name = fill(cfg["filename"], type=safe, **date_parts(cfg, date(year, month, 1)))
+    return re.sub(r"[^A-Za-z0-9_.-]", "", name) or "report.pdf"
 
 
-def collect_flights(rows, type_code="", today=None):
-    """Flights of the logbook grouped by (year, month), for one aircraft type (type_code) or all types ("").
-    Future dates and lines without flight time are left out."""
-    today, type_code = today or date.today(), type_code.strip().upper()
+def collect_flights(cfg, rows, type_code="", today=None):
+    """Flights grouped by (year, month), for one aircraft type or all types ("")."""
+    today, type_code, flt = today or date.today(), type_code.strip().upper(), cfg["filters"]
     by_month = defaultdict(list)
     for r in rows:
-        if type_code and text(r.get("aircraft_type")).upper() != type_code:
+        if type_code and text(r.get(flt["type_field"])).upper() != type_code:
             continue
         try:
-            d = date.fromisoformat(text(r.get("date"))[:10])
+            d = date.fromisoformat(text(r.get(flt["date_field"]))[:10])
         except ValueError:
             continue
-        if d > today:
+        if flt["exclude_future"] and d > today:
             continue
-        day, night = sum(num(r.get(c)) for c in DAY_COLS), sum(num(r.get(c)) for c in NIGHT_COLS)
-        block = day + night
-        if block <= 0:
+        day, night = total_of(cfg, r, ["time_day"]), total_of(cfg, r, ["time_night"])
+        if flt["require_time"] and day + night <= 0:
             continue
-        dn = "N" if night > 0 and (day == 0 or night >= day) else "D"
-        landings = int(num(r.get("landings_day")) + num(r.get("landings_night"))) or 1     # a flight has at least one landing
-        by_month[(d.year, d.month)].append({
-            "remark": clean(r.get("remarks")), "date": f"{d.day:02d}/{d.month:02d}/{str(d.year)[2:]}",
-            "sort": (d, r.get("technical_work_id") or 0), "org": text(r.get("departure_code")), "des": text(r.get("arrival_code")),
-            "block": block, "lndg": landings, "dn": dn, "pilot": text(r.get("pilot")),
-            "copi": text(r.get("copilot"))})
+        rule = cfg["day_night"]
+        is_night = night > 0 and (rule["night_when"] == "any" or day == 0 or night >= day)
+        values = {}
+        for c in cfg["columns"]:
+            if "sum" in c:
+                values[c["key"]] = total_of(cfg, r, c["sum"])
+            elif c.get("special") == "date":
+                values[c["key"]] = fill(cfg["date_format"], **date_parts(cfg, d))
+            elif c.get("special") == "day_night":
+                values[c["key"]] = rule["night"] if is_night else rule["day"]
+            else:
+                values[c["key"]] = re.sub(r"\s+", " ", text(r.get(c.get("field"))))
+        by_month[(d.year, d.month)].append(dict(values=values, night=is_night, sort=(d, r.get("technical_work_id") or 0)))
     return by_month
 
 
-def totals(by_month, year, month):
-    """Cumulative totals: since the start of the year, and to date (since the first flight)."""
-    ytd, to_date = ({"block": 0.0, "lndg": 0, "flights": 0} for _ in range(2))
-    for (a, m), vols in by_month.items():
-        if (a, m) > (year, month):
-            continue
-        for acc in ([ytd, to_date] if a == year else [to_date]):
-            acc["block"] += sum(v["block"] for v in vols)
-            acc["lndg"] += sum(v["lndg"] for v in vols)
-            acc["flights"] += len(vols)
-    return ytd, to_date
+def scope_flights(by_month, year, month, scope):
+    keep = {"month": lambda k: k == (year, month), "year": lambda k: k[0] == year and k <= (year, month),
+            "all": lambda k: k <= (year, month)}[scope]
+    return [v for k, vols in by_month.items() if keep(k) for v in vols]
 
 
-def title_text(year, month, type_label, profile):
-    name = ", ".join(p.upper() for p in (profile.get("pilot_name"), profile.get("first_name")) if p)
-    extra = "   ".join(x for x in (profile.get("employee_number"), name) if x)
-    return f"Flight Log Report — {MOIS_FR.get(month, month)}{str(year)[2:]} — {type_label}" + (f"     {extra}" if extra else "")
+def build_monthly_pdf(cfg, year, month, type_label, by_month, profile):
+    st, page, cols = cfg["style"], cfg["page"], cfg["columns"]
+    colour = lambda k: colors.HexColor(st[k])
+    align = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT}
 
+    def para(value, where="left", bold=False, size=None):
+        style = ParagraphStyle("r", fontName=st["font_bold" if bold else "font"], fontSize=size or st["font_size"],
+                               leading=st["leading"], textColor=colour("text"), alignment=align[where])
+        return Paragraph(escape(str(value)).replace("  ", "&nbsp; "), style)
 
-def build_monthly_pdf(year, month, type_label, vols, ytd, to_date, profile):
+    def shown(c, value):
+        return f"{value:.{int(c.get('decimals', 1))}f}" if "sum" in c else value
+
+    size = getattr(pagesizes, str(page["size"]).upper())
+    if page["landscape"]:
+        size = pagesizes.landscape(size)
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=1.5 * cm, rightMargin=1.5 * cm,
-                            topMargin=1.2 * cm, bottomMargin=1.2 * cm)
-    CW = [1.6 * cm, 4.0 * cm, 1.4 * cm, 1.4 * cm, 1.3 * cm, 1.0 * cm, 0.9 * cm, 3.2 * cm, 3.2 * cm]
-    story = [Paragraph(escape(title_text(year, month, type_label, profile)).replace("   ", "&nbsp;&nbsp;&nbsp;"), S_TITLE)]
-    left = ("FLIGHT/REMARK", "PIC", "COPI")
-    data = [[Paragraph(h, S_HDR_L if h in left else S_HDR)
-             for h in ("DATE", "FLIGHT/REMARK", "ORG", "DEST", "TIME", "LDG", "D/N", "PIC", "COPI")]]
-    row_meta, total_block, total_lndg = [], 0.0, 0
-    for i, v in enumerate(sorted(vols, key=lambda x: x["sort"]), 1):
-        total_block += v["block"]
-        total_lndg += v["lndg"]
-        data.append([Paragraph(v["date"], S_C), Paragraph(escape(v["remark"]), S_L), Paragraph(escape(v["org"]), S_C),
-                     Paragraph(escape(v["des"]), S_C), Paragraph(fmt_block(v["block"]), S_R),
-                     Paragraph(str(v["lndg"]), S_C), Paragraph(v["dn"], S_C),
-                     Paragraph(escape(v["pilot"]), S_L), Paragraph(escape(v["copi"]), S_L)])
-        row_meta.append((v["dn"] == "N", i))
-
-    def total_row(label, block, lndg, count):
-        return [Paragraph("", S_C)] * 3 + [Paragraph(label, ps("t" + label, True, alignment=TA_RIGHT)),
-                                          Paragraph(fmt_block(block), S_RB), Paragraph(str(lndg), S_CB),
-                                          Paragraph("", S_C), Paragraph(f"{count} flight(s)", S_LB), Paragraph("", S_C)]
-
-    data.append(total_row("TOTAL", total_block, total_lndg, len(vols)))
-    data.append(total_row(f"Total {year}", ytd["block"], ytd["lndg"], ytd["flights"]))
-    data.append(total_row("Total to date", to_date["block"], to_date["lndg"], to_date["flights"]))
-    style = [("BACKGROUND", (0, 0), (-1, 0), GREY_BG), ("LINEBELOW", (0, 0), (-1, 0), 1.2, BLACK),
-             ("LINEABOVE", (0, -3), (-1, -3), 1.2, BLACK), ("INNERGRID", (0, 0), (-1, -1), 0.3, GREY_LT),
-             ("BOX", (0, 0), (-1, -1), 0.5, GREY), ("TOPPADDING", (0, 0), (-1, -1), 2),
-             ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 4),
-             ("RIGHTPADDING", (0, 0), (-1, -1), 4), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
-    for idx, (is_night, num_vol) in enumerate(row_meta):
-        bg = (BLUE_NIGHT_ALT if idx % 2 == 0 else BLUE_NIGHT) if is_night else (GREY_BG if idx % 2 == 0 else WHITE)
-        style.append(("BACKGROUND", (0, idx + 1), (-1, idx + 1), bg))
-        if num_vol % 10 == 0:
-            style.append(("LINEBELOW", (0, idx + 1), (-1, idx + 1), 0.8, GREY))
-    tbl = Table(data, colWidths=CW, repeatRows=1)
-    tbl.setStyle(TableStyle(style))
-    story.append(tbl)
-    doc.build(story)
+    doc = SimpleDocTemplate(buf, pagesize=size, **{f"{s}Margin": page[f"margin_{s}_cm"] * cm for s in ("left", "right", "top", "bottom")})
+    name = ", ".join(p.upper() for p in (profile.get("pilot_name"), profile.get("first_name")) if p)
+    title = fill(cfg["title"], type=type_label, pilot=name, employee_number=profile.get("employee_number") or "",
+                 **date_parts(cfg, date(year, month, 1)))
+    vols = sorted(by_month[(year, month)], key=lambda v: v["sort"])
+    data = [[para(c.get("title", ""), c.get("align", "left"), True) for c in cols]]
+    data += [[para(shown(c, v["values"][c["key"]]), c.get("align", "left")) for c in cols] for v in vols]
+    totals = cfg["totals"]
+    for item in totals["rows"]:
+        flights = scope_flights(by_month, year, month, item["scope"])
+        line = []
+        for c in cols:
+            if "sum" in c:
+                value, where = shown(c, sum(v["values"][c["key"]] for v in flights)), c.get("align", "right")
+            elif c["key"] == totals["label_column"]:
+                value, where = fill(item["label"], year=year), "right"
+            elif c["key"] == totals["count_column"]:
+                value, where = fill(totals["count_text"], count=len(flights)), "left"
+            else:
+                value, where = "", "left"
+            line.append(para(value, where, True))
+        data.append(line)
+    n = len(totals["rows"])
+    spans, at = [], next((i for i, c in enumerate(cols) if c["key"] == totals["label_column"]), 0)
+    first_sum = next((i for i, c in enumerate(cols) if "sum" in c), len(cols))
+    if 0 < at < first_sum:          # the label uses the empty cells at its left, so that it stays on one line
+        for row in range(len(data) - n, len(data)):
+            data[row][0], data[row][at] = data[row][at], data[row][0]
+            spans.append(("SPAN", (0, row), (at, row)))
+    style = [("BACKGROUND", (0, 0), (-1, 0), colour("header")), ("LINEBELOW", (0, 0), (-1, 0), 1.2, colour("text")),
+             ("INNERGRID", (0, 0), (-1, -1), 0.3, colour("grid")), ("BOX", (0, 0), (-1, -1), 0.5, colour("border")),
+             ("TOPPADDING", (0, 0), (-1, -1), st["padding_y"]), ("BOTTOMPADDING", (0, 0), (-1, -1), st["padding_y"]),
+             ("LEFTPADDING", (0, 0), (-1, -1), st["padding_x"]), ("RIGHTPADDING", (0, 0), (-1, -1), st["padding_x"]),
+             ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
+    style += spans
+    if n:
+        style.append(("LINEABOVE", (0, -n), (-1, -n), 1.2, colour("text")))
+    for i, v in enumerate(vols):
+        key = ("night" if v["night"] else "day") + ("_alternate" if i % 2 == 0 else "")
+        style.append(("BACKGROUND", (0, i + 1), (-1, i + 1), colour(key)))
+        if st["line_every"] and (i + 1) % st["line_every"] == 0:
+            style.append(("LINEBELOW", (0, i + 1), (-1, i + 1), 0.8, colour("border")))
+    table = Table(data, colWidths=[c["width_cm"] * cm for c in cols], repeatRows=1)
+    table.setStyle(TableStyle(style))
+    doc.build([para(title, bold=True, size=st["title_size"]), Spacer(1, 5), table])
     return buf.getvalue()
 
 
@@ -191,13 +184,13 @@ def _int_arg(name, default=None):
 @login_required
 def index():
     from .refdata import list_logbook_types
-    rows = _load_rows()
-    by_month = collect_flights(rows)
+    rows, cfg = _load_rows(), load_reports()
+    by_month = collect_flights(cfg, rows)
     types = {text(t["code"]).upper(): text(t["code"]) for t in list_logbook_types()}
     types.update({text(r.get("aircraft_type")).upper(): text(r.get("aircraft_type")).upper() for r in rows if text(r.get("aircraft_type"))})
     latest = max(by_month) if by_month else (date.today().year, date.today().month)
     return render_template("reports.html", years=sorted({a for a, _ in by_month}, reverse=True),
-                           months=list(MOIS_LONG.items()), types=[types[k] for k in sorted(types)],
+                           months=list(enumerate(cfg["months_long"], 1)), types=[types[k] for k in sorted(types)],
                            sel_year=_int_arg("year", latest[0]), sel_month=_int_arg("month", latest[1]),
                            sel_type=request.args.get("type", "all").strip().upper() or "ALL", total=sum(len(v) for v in by_month.values()))
 
@@ -206,17 +199,21 @@ def index():
 @login_required
 def pdf():
     year, month = _int_arg("year"), _int_arg("month")
-    if not year or month not in MOIS_LONG:
+    if not year or month not in range(1, 13):
         flash("Choose a month and a year.")
         return redirect(url_for("reports.index"))
     raw_type = request.args.get("type", "all").strip()
     type_code = "" if raw_type.lower() == "all" else raw_type.upper()
-    by_month = collect_flights(_load_rows(), type_code)
-    vols = by_month.get((year, month))
-    if not vols:
-        flash(f"No flights in {MOIS_LONG[month]} {year} for {type_code or 'all types'}.")
-        return redirect(url_for("reports.index", year=year, month=month, type=raw_type or "all"))
-    ytd, to_date = totals(by_month, year, month)
-    out = build_monthly_pdf(year, month, type_code or "ALL TYPES", vols, ytd, to_date, _profile())
-    return Response(out, mimetype="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{filename_for(year, month, type_code)}"'})
+    back = redirect(url_for("reports.index", year=year, month=month, type=raw_type or "all"))
+    try:
+        cfg = load_reports()
+        by_month = collect_flights(cfg, _load_rows(), type_code)
+        if not by_month.get((year, month)):
+            flash(f"No flights in {cfg['months_long'][month - 1]} {year} for {type_code or 'all types'}.")
+            return back
+        out = build_monthly_pdf(cfg, year, month, type_code or cfg["all_types_label"], by_month, _profile())
+        name = filename_for(cfg, year, month, type_code)
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError) as exc:
+        flash(f"Error in the report settings (reports.yml): {exc}")
+        return back
+    return Response(out, mimetype="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"'})

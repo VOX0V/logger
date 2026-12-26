@@ -41,6 +41,8 @@ def _cfg_username(username):
 
 def logbook_layout_path(username=None):
     u = _cfg_username(username); return user_file(f"{u}_layout.yml", username)
+def reports_path(username=None):
+    u = _cfg_username(username); return user_file(f"{u}_reports.yml", username)
 def breakdown_path(username=None):
     u = _cfg_username(username); return user_file(f"{u}_breakdown.yml", username)
 
@@ -93,6 +95,8 @@ def ensure_configs(username=None):
             _atomic_write(logbook_layout_path(username), yaml.safe_dump(DEFAULT_LOGBOOK_LAYOUT, allow_unicode=True, sort_keys=False))
 
 
+    if not reports_path(username).exists():
+        _atomic_write(reports_path(username), (Path(__file__).resolve().parent.parent / "defaults" / "reports.yml").read_text(encoding="utf-8"))
     if not breakdown_path(username).exists():
         _atomic_write(breakdown_path(username), (Path(__file__).resolve().parent.parent / "defaults" / "breakdown.yml").read_text(encoding="utf-8"))
 
@@ -123,6 +127,14 @@ def save_config(data, username=None):
 
 def load_logbook_db_config(username=None):
     return _from_fields("work", LOGBOOK_SYSTEM_COLUMNS)
+
+
+def load_reports(username=None):
+    """Report settings of the user; a missing key takes its default value."""
+    ensure_configs(username)
+    default = yaml.safe_load((Path(__file__).resolve().parent.parent / "defaults" / "reports.yml").read_text(encoding="utf-8"))
+    raw = _load_yaml(reports_path(username), default) or {}
+    return {k: ({**v, **raw.get(k, {})} if isinstance(v, dict) else raw.get(k, v)) for k, v in default.items()}
 
 
 def load_logbook_layout(username=None):
