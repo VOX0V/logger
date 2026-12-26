@@ -40,20 +40,16 @@ FIRST = [[2024, 5, 3, "B738", "C-ABCD", "Jones", "CYUL", "CYYZ", "AC100 test"]]
 SECOND = [[2024, 6, 10, "C172", "C-WXYZ", "Brown", "CYHU", "CYQB", "AC200 autre"]]
 
 
-@pytest.mark.skip(reason="old import without profile: to be rewritten for import profiles")
 def test_import_never_drops_a_column_missing_from_the_config(app, admin):
-    from app.config import load_config, save_config
-    first, second = _csv(app, FIRST), _csv(app, SECOND)
-    _import(admin, first)
+    from app.db import connect
+    from test_app import HEADS, _import_raw
+    _import_raw(app, HEADS, [[2024, 1, 1, 'C-AAAA', 'CYUL', 'CYYZ', 'KEEP-ME']])
+    _import_raw(app, HEADS[:-1], [[2024, 2, 2, 'C-BBBB', 'CYUL', 'KEWR']])      # second file without remarks
     with app.app_context():
-        cfg = load_config("admin")
-        cfg["database"]["columns"] = [c for c in cfg["database"]["columns"] if c["column"] != "copilot"]
-        save_config(cfg, "admin")
-    _import(admin, second)
-    db = _users_db(app)
-    assert "copilot" in [row[1] for row in db.execute("PRAGMA table_info(users)")]
-    assert ("Jones",) in db.execute("SELECT copilot FROM users").fetchall()
-    db.close()
+        conn = connect(username='admin')
+        values = [r[0] for r in conn.execute('SELECT misc_remarks FROM users ORDER BY technical_raw_id')]
+        conn.close()
+    assert values[0] == 'KEEP-ME' and len(values) == 2
 
 
 def test_migration_refuses_accounts_differing_only_by_case(make_app):

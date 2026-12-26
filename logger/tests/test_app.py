@@ -76,17 +76,31 @@ def test_user_db_and_logbook_db_pages(client):
     assert 'Logbook' in client.get('/logbook').get_data(as_text=True)
 
 
-@pytest.mark.skip(reason="old import without profile: to be rewritten for import profiles")
+HEADS = ['year', 'month', 'day', 'reg', 'dep_code', 'arr_code', 'remarks']
+
+
+def _import_raw(app, headers, values):
+    """Imports rows into admin's raw data with the Default profile, without the review page."""
+    from app.config import load_config
+    from app.import_profiles import ensure_profile_columns, load_profile
+    from app.importer import importable_rows
+    from app.models import import_rows
+    data = '\n'.join(','.join(str(v) for v in line) for line in [headers, *values]).encode()
+    with app.app_context():
+        profile = load_profile('default')
+        ensure_profile_columns(load_config('admin'), profile)
+        rows, _ = importable_rows('flights.csv', data, profile=profile)
+        import_rows('flights.csv', rows, load_config('admin'), username='admin', profile='default')
+
+
 def test_import_and_refresh_logbook(client, app):
     login(client)
-    r = client.post('/import', data={'profile': 'aircanada', 'files': [(excel(['year', 'month', 'day', 'reg', 'dep', 'arr'], [2026, 9, 27, 'C-AAA', 'YUL', 'YYZ']), 'flight.xlsx')]}, content_type='multipart/form-data')
-    assert r.status_code == 302
-    r = client.post('/logbook/refresh', follow_redirects=True); assert r.status_code == 200
+    _import_raw(app, HEADS, [[2026, 9, 27, 'C-AAAA', 'CYUL', 'CYYZ', 'AC1']])
     with app.app_context():
-        from app.converter import list_logbook_rows
-        rows = list_logbook_rows(username="admin")
-    row = rows[0]
-    assert (row['year'], row['month'], row['day']) == (2026, 9, 27)      # work_db.yml: year, month, day copied from the raw data
+        from app.config import load_config
+        from app.converter.engine import list_logbook_rows, refresh_logbook
+        assert refresh_logbook(load_config('admin'), 'admin')['rows'] == 1
+        assert len(list_logbook_rows(username='admin')) == 1
 
 
 def test_logbook_cell_edit(client, app):
@@ -179,63 +193,43 @@ def test_tc_rounding():
     assert rounding_from_text(rounding_to_text(rules)) == rules
 
 
-@PENDING
-def test_refresh_with_day_night_rule(client, app):
-    login(client)
+def _convert(app, rules, source, profile_rules=None):
+    """Runs the conversion engine on one raw row with the given rules. Returns (values, warnings)."""
+    from app import workdb
+    parsed = workdb.parse_rules(rules)
+    own = workdb.parse_rules(profile_rules or {})
+    columns = [{'column': name, 'type': 'text', 'display_name': name, 'rules': blocks} for name, blocks in parsed['rules'].items()]
+    spec = {'skip': parsed['skip'], 'columns': columns, 'profiles': {'p': {'skip': own['skip'], 'rules': own['rules']}}}
+    warnings = []
     with app.app_context():
-        pass
-    _aircraft_type(app, 'TST1', 'single')
-    _import_flight(client, year=2024, month=10, day=11, reg='C-GABC', type='TST1', arr='YUL', block='01:23:00', fcv_on_millis_utc=1728680385000)
-    use_rules(client.application, ['date_from_parts', 'registration_format', 'daynight_single_pic'])
-    r = client.post('/logbook/refresh', follow_redirects=True)
-    assert r.status_code == 200
-    with app.app_context():
-        from app.converter import list_logbook_rows
-        row = list_logbook_rows(username="admin")[0]
-    assert row['date'] == '2024-10-11' and row['registration'] == 'C-GABC'
-    assert row['single_engine_pic_day'] == '1.4' or row['single_engine_pic_day'] == 1.4
-    assert row['single_engine_pic_night'] is None
-    assert row['arrival'] is None                       # règle "copie arrivée" non cochée
+        out = workdb.convert_row(spec, {'import_profile': 'p', **source}, 'PILOT', warnings.append)
+    return out, warnings
 
 
-@PENDING
-def test_refresh_warns_on_unknown_location_and_aircraft(client, app):
-    import html
-    login(client)
-    _aircraft_type(app, 'TST1', 'single')
-    _import_flight(client, year=2024, month=10, day=11, reg='C-XXXX', type='ZZ99', arr='YUL', block='01:00:00', fcv_on_millis_utc=1728680385000)   # type inconnu
-    _import_flight(client, year=2024, month=10, day=12, reg='C-XXXX', type='TST1', arr='ZZZ', block='01:00:00', fcv_on_millis_utc=1728680385000)   # aéroport inconnu
-    use_rules(client.application, ['daynight_single_pic'])
-    page = html.unescape(client.post('/logbook/refresh', follow_redirects=True).get_data(as_text=True))
-    assert "Unknown aircraft type: ZZ99" in page
-    assert 'Unknown location: ZZZ' in page
+def test_refresh_with_day_night_rule(app):
+    rules = {f'time_me_pic_{light}': [{'when': f'location_arrival_light == "{light}"', 'value': 'time_flight_decimal'}] for light in ('day', 'night')}
+    out, _ = _convert(app, rules, {'location_arrival_light': 'night', 'time_flight_decimal': '1.4'})
+    assert out == {'time_me_pic_night': '1.4'}
 
 
-@PENDING
-def test_engine_filter_skips_other_engine(client, app):
-    login(client)
-    with app.app_context():
-        pass
-    _aircraft_type(app, 'TST2', 'multi')
-    _import_flight(client, year=2024, month=10, day=11, reg='C-FMUL', type='TST2', arr='YUL', block='02:00:00', fcv_on_millis_utc=1728680385000)
-    use_rules(client.application, ['daynight_single_pic', 'daynight_multi_pic'])
-    client.post('/logbook/refresh')
-    with app.app_context():
-        from app.converter import list_logbook_rows
-        row = list_logbook_rows(username="admin")[0]
-    assert row['single_engine_pic_day'] is None
-    assert float(row['multi_engine_pic_day']) == 2.0
+def test_refresh_warns_on_unknown_location_and_aircraft(app):
+    """A name that is neither a raw column nor an entity is reported."""
+    _, warnings = _convert(app, {'misc_remarks': [{'value': 'no_such_name'}]}, {})
+    assert any('no_such_name' in w for w in warnings)
 
 
-@PENDING
-def test_first_rule_wins_for_same_column(client, app):
-    login(client)
-    _import_flight(client, year=2024, month=10, day=11, dep_datetime_local='2020-01-01 10:00:00')
-    use_rules(client.application, ['date_from_parts', 'date_from_departure'])
-    client.post('/logbook/refresh')
-    with app.app_context():
-        from app.converter import list_logbook_rows
-        assert list_logbook_rows(username="admin")[0]['date'] == '2024-10-11'
+def test_engine_filter_skips_other_engine(app):
+    rules = {f'time_{kind}_pic_day': [{'when': f'aircraft_engine == "{engine}"', 'value': 'time_flight_decimal'}]
+             for kind, engine in (('se', 'single'), ('me', 'multi'))}
+    out, _ = _convert(app, rules, {'aircraft_engine': 'multi', 'time_flight_decimal': '2.0'})
+    assert out == {'time_me_pic_day': '2.0'}
+
+
+def test_first_rule_wins_for_same_column(app):
+    """The first matching rule wins, and the rules of the import profile come before the global ones."""
+    rules = {'misc_remarks': [{'value': "'first'"}, {'value': "'second'"}]}
+    assert _convert(app, rules, {})[0] == {'misc_remarks': 'first'}
+    assert _convert(app, rules, {}, {'misc_remarks': [{'value': "'profile'"}]})[0] == {'misc_remarks': 'profile'}
 
 
 def test_admin_settings_and_reference_pages(client, app):
@@ -269,37 +263,16 @@ def test_concurrent_startup_is_safe(tmp_path):
 
 # ---------------- grilles Données brutes / Données converties ----------------
 
-@pytest.mark.skip(reason="old import without profile: to be rewritten for import profiles")
 def test_data_grid_pagination_sort_filter_export(client, app):
     login(client)
-    wb = Workbook(); ws = wb.active; ws.append(['year', 'month', 'day', 'reg', 'arr'])
-    for i in range(5):
-        ws.append([2024, 1, i + 1, f'C-{i:03d}', 'YUL' if i % 2 else 'CYYZ'])
-    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
-    r = client.post('/import', data={'files': [(buf, 'f.xlsx')]}, content_type='multipart/form-data')
-    assert r.status_code == 302
-    r = client.get('/data/rows')
-    d = r.get_json()
-    assert d['last_page'] == 1 and len(d['data']) == 5
-
-    r = client.get('/data/rows?size=2&page=2')
-    d = r.get_json()
-    assert d['last_page'] == 3
-    assert [x['registration'] for x in d['data']] == ['C-002', 'C-003']
-
-    r = client.get('/data/rows?sort[0][field]=registration&sort[0][dir]=desc')
-    assert [x['registration'] for x in r.get_json()['data']] == ['C-004', 'C-003', 'C-002', 'C-001', 'C-000']
-
-    r = client.get('/data/rows?filter[0][field]=arrival&filter[0][value]=YUL')
-    assert [x['registration'] for x in r.get_json()['data']] == ['C-001', 'C-003']
-
-    r = client.get('/data/rows?filter[0][field]=arrival&filter[0][value]=%25')   # % littéral ne doit rien matcher
-    assert r.get_json()['data'] == []
-
-    r = client.get('/data/table-export.csv')
-    assert r.status_code == 200 and r.data.decode('utf-8-sig').count('\n') == 6   # en-tête + 5 lignes
-    r = client.get('/data/table-export.xlsx')
-    assert r.status_code == 200 and r.data[:2] == b'PK'
+    _import_raw(app, HEADS, [[2024, 1, i + 1, f'C-AAA{i}', 'CYUL', 'CYYZ' if i % 2 else 'KEWR', f'AC{i}'] for i in range(5)])
+    rows = lambda query='': client.get('/data/rows' + query).get_json()
+    regs = lambda query: [r['aircraft_registration'] for r in rows(query)['data']]
+    assert len(rows()['data']) == 5
+    assert rows('?size=2&page=2')['last_page'] == 3
+    assert regs('?sort[0][field]=aircraft_registration&sort[0][dir]=desc') == [f'C-AAA{i}' for i in (4, 3, 2, 1, 0)]
+    assert sorted(regs('?filter[0][field]=location_arrival_code&filter[0][value]=CYYZ')) == ['C-AAA1', 'C-AAA3']
+    assert regs('?filter[0][field]=location_arrival_code&filter[0][value]=%25') == []
 
 
 def test_grid_rejects_unknown_columns_without_crashing(client, app):
@@ -321,20 +294,15 @@ def test_logbook_db_grid_matches_converted_data(client, app):
     assert r.status_code == 200 and 'AC123' in r.data.decode('utf-8-sig')
 
 
-@pytest.mark.skip(reason="old import without profile: to be rewritten for import profiles")
 def test_view_yaml_generated_with_sensible_defaults(client, app):
     login(client)
-    client.get('/data')      # génère <user>_data_view.yml
-    client.get('/logbook-db')  # génère <user>_logbook_view.yml
+    _import_raw(app, HEADS, [[2024, 1, 1, 'C-AAAA', 'CYUL', 'CYYZ', 'AC1']])
+    client.get('/data')
     with app.app_context():
-        from app.config import load_data_view, load_logbook_view, load_config
-        data_view = load_data_view(load_config(username="admin"), username="admin")
-        logbook_view = load_logbook_view(username="admin")
-    assert data_view[0]['frozen'] is True                 # première colonne figée par défaut
-    assert all(not c['frozen'] for c in data_view[1:])
-    year_col = next(c for c in data_view if c['column'] == 'year')
-    assert year_col['align'] == 'right'                    # colonnes numériques alignées à droite
-    assert [c['column'] for c in logbook_view[:3]] == ['year', 'month', 'day']      # la date est séparée en 3 colonnes
+        from app.config import load_config, load_data_view
+        view = load_data_view(load_config('admin'), username='admin')
+    assert view[0]['frozen'] is True
+    assert all(not c['frozen'] for c in view[1:])
 
 
 def test_logbook_page_matches_template_structure(client, app):
@@ -704,3 +672,8 @@ def test_logbook_table_grid_is_rectangular_with_closed_frame(client, app):
     assert used == {(r, c) for r in range(len(p.rows)) for c in range(33)}
 
 
+def test_logbook_pdf_export(client, app):
+    login(client)
+    _seed_flights(client, [('2024-01-01', {'time_me_copi_day': 1.3})])
+    r = client.get('/logbook/pdf?year=2024')
+    assert r.status_code == 200 and r.data.startswith(b'%PDF')

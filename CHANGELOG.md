@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7
+
+- Import and conversion tests rewritten; PDF, report settings and header tests added.
+
 ## 0.5.6
 
 - Logbook totals tests rewritten; report and layout tests added.
