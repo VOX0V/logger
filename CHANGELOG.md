@@ -2,7 +2,7 @@
 
 ## 0.5.6
 
-- Pillow 13.1.0 (CVE-2026-137940). Logbook totals tests rewritten; report and layout tests added.
+- Logbook totals tests rewritten; report and layout tests added.
 
 ## 0.5.5
 
