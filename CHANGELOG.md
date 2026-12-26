@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Monthly report settings in <user>_reports.yml. A flight with no landing no longer counts one.
+
 ## 0.5.3
 
 - Logbook header rows and totals block configurable in logbook_layout.yml; line breaks in header labels.

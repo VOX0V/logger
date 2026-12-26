@@ -100,9 +100,18 @@ def check_breakdown(data):
         raise Problem(" ".join(problems))
 
 
+def check_reports(data):
+    cols = data.get("columns", [])
+    if "columns" in data and (not isinstance(cols, list) or not cols or not all(isinstance(c, dict) and c.get("key") for c in cols)):
+        raise Problem("“columns” must be a non-empty list of blocks, each with a “key”.")
+    for i, col in enumerate(cols, 1):
+        _number(col.get("width_cm"), f"columns n°{i} : width_cm", 0)
+
+
 # clé -> (libellé, fonction qui donne le chemin du fichier de l'utilisateur, vérification)
 FILES = {
     "layout": ("Logbook — layout", C.logbook_layout_path, check_layout),
+    "reports": ("Reports — settings", C.reports_path, check_reports),
     "breakdown": ("Breakdown — layout", C.breakdown_path, check_breakdown),
 }
 
