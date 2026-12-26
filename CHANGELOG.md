@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.6
+
+- Pillow 13.1.0 (CVE-2026-137940). Logbook totals tests rewritten; report and layout tests added.
+
+## 0.5.5
+
+- Tests re-enabled and updated; flight number matching now reads misc_flight_number.
+
 ## 0.5.4
 
 - Monthly report settings in <user>_reports.yml. A flight with no landing no longer counts one.

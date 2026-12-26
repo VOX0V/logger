@@ -38,7 +38,7 @@ def row_date(rec):
 
 def flight_digits(rec):
     """Digits of the flight number (column flight_number, else AC8569-like token of the remarks)."""
-    raw = str(rec.get("flight_number") or "").strip()
+    raw = str(rec.get("misc_flight_number") or "").strip()
     if raw:
         digits = re.sub(r"\D", "", raw.split(".")[0])
         if digits:
