@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Logbook header rows and totals block configurable in logbook_layout.yml; line breaks in header labels.
+
 ## 0.5.2
 
 - Logbook headers, columns, totals and footer are now read from logbook_layout.yml (web and PDF).

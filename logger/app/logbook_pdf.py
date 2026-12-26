@@ -11,7 +11,7 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Table, TableStyle
 
-from .logbook_grid import HEADER_ROWS, build, shade, visible
+from .logbook_grid import build, shade, visible
 
 PDF_DEFAULTS = {
     "page_width_u": 1100,       # Letter paysage : 11 po
@@ -87,7 +87,7 @@ def _page_table(side, year, rows, summary, grand, layout, cfg, page_no, email):
         start, end = (c, r), (c + cs - 1, r + rs - 1)
         font, size = fonts[kind]
         width = sum(cw[c:c + cs])
-        if kind == "group":          # long titles wrap, then shrink, instead of being cut
+        if kind in ("group", "year", "sub", "leaf"):          # long titles wrap, then shrink, instead of being cut
             lines = simpleSplit(cell["t"], font, size, width - 3) or [""]
             size = min(size, size * (width - 3) / max(1, max(stringWidth(x, font, size) for x in lines)))
             grid[r][c] = "\n".join(lines)
@@ -97,11 +97,11 @@ def _page_table(side, year, rows, summary, grand, layout, cfg, page_no, email):
         if kind in backgrounds:
             cmds.append(("BACKGROUND", start, end, backgrounds[kind]))
         elif kind == "data":
-            block = shade(layout, r - HEADER_ROWS)
+            block = shade(layout, r - sheet["head"])
             if block is not None:
                 cmds.append(("BACKGROUND", start, end, HexColor(st["data_blocks"][block].get("color", "#ffffff"))))
     cmds.append(("BOX", (0, 0), (-1, -1), SECTION, black))
-    for r in (HEADER_ROWS, total - 4, total - 1):
+    for r in (sheet["head"], sheet["foot"], total - 1):
         cmds.append(("LINEABOVE", (0, r), (-1, r), SECTION, black))
     for c in sheet["separators"]:
         cmds.append(("LINEBEFORE", (c, 0), (c, total - 2), SECTION, black))

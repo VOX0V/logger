@@ -41,12 +41,6 @@ styles:
   leaf_background: '#eeeeee'
   grid_color: '#777777'
 labels:
-  page_totals: Page Totals
-  forwarded: Totals forwarded
-  to_date: Totals to date
-  grand_total: GRAND TOTAL
-  signature: Signature
-  date: Date
   months:
   - janvier
   - février
@@ -60,10 +54,28 @@ labels:
   - octobre
   - novembre
   - décembre
-totals_block:
-  blank: 3
-  date: 2
-  grand_total: 3
+# Header: total number of rows, and rows used by each subgroup. A column label fills what is left.
+# Use "\n" inside double quotes for a line break in a title, subgroup or label.
+header:
+  rows: 4
+  subgroup_rows: 1
+# Totals under the data. rows: one line per total. block: cells at the left of label_column, line by line.
+# Placeholders: {first_date} {last_date} {grand_total}. style: total or grand.
+summary:
+  label_column: remarks
+  rows:
+  - {key: page_totals, label: Page Totals}
+  - {key: forwarded, label: Totals forwarded}
+  - {key: to_date, label: Totals to date}
+  block:
+  - - {text: '', span: 3, rows: 2}
+    - {text: '{last_date}', span: 2, rows: 2}
+    - {text: GRAND TOTAL, span: 3, rows: 2, style: grand}
+  - []
+  - - {text: Signature, span: 3}
+    - {text: Date, span: 2}
+    - {text: '{grand_total}', span: 3, style: grand}
+# Last line of each sheet.
 footer:
   left:
   - text: 'Page :'
@@ -186,4 +198,4 @@ columns:
 - {key: cc_copi_night, label: Co-Pilot, width: 54, side: right, group: cross_country, db_column: time_cc_copi_night, subgroup: Night}
 - {key: land_day, label: Day, width: 54, side: right, group: landings, db_column: count_landing_day, decimals: 0}
 - {key: land_night, label: Night, width: 54, side: right, group: landings, db_column: count_landing_night, decimals: 0}
-- {key: instruction, label: Time, width: 74, side: right, group: instruction, db_column: time_instruction}
+- {key: instruction, label: "Day and\nNight", width: 74, side: right, group: instruction, db_column: time_instruction}
