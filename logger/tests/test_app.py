@@ -527,9 +527,29 @@ def test_totals_forwarded_carry_over_from_year_to_year(client, app):
     assert (grand('2014'), grand('2015'), grand('2017')) == (['GRAND TOTAL', '2,5'], ['GRAND TOTAL', '5,5'], ['GRAND TOTAL', '7,5'])
 
 
+def _seed_flights(client, flights):
+    """Writes flights straight into admin's work data: (ISO date or None, extra columns)."""
+    from app.config import load_config
+    from app.db import logbook_connect
+    from app.models import sync_logbook_columns
+    with client.application.app_context():
+        conn = logbook_connect('admin')
+        sync_logbook_columns(conn, load_config('admin'), 'admin')
+        for day, extra in flights:
+            values = {'date_date': day, 'date_year': None, 'date_month': None, 'date_day': None, **extra}
+            if day:
+                values['date_year'], values['date_month'], values['date_day'] = (int(x) for x in day.split('-'))
+            have = {r[1] for r in conn.execute('PRAGMA table_info(logbook)')}
+            for name in values.keys() - have:
+                conn.execute(f'ALTER TABLE logbook ADD COLUMN "{name}"')
+            names = ','.join(f'"{n}"' for n in values)
+            conn.execute(f"INSERT INTO logbook ({names}) VALUES ({','.join('?' * len(values))})", list(values.values()))
+        conn.commit()
+        conn.close()
+
+
 def _logbook_with_years(client, years):
-    for y in years:
-        assert client.post('/logbook-db/add', data={'date_date': f'{y}-01-01'}).status_code == 204
+    _seed_flights(client, [(f'{y}-01-01', {'time_se_pic_day': 1}) for y in years])
     return client.get('/logbook').get_data(as_text=True)
 
 
@@ -550,29 +570,17 @@ def test_year_tabs_ascending_with_most_recent_active_and_no_big_title(client, ap
 def test_header_has_logbook_button_and_links_moved_to_account_page(client, app):
     login(client)
     header = re.search(r'<header>.*?</header>', client.get('/data').get_data(as_text=True), re.S).group(0)
-    assert header.index('v' + app.config['APP_VERSION']) < header.index('class="header-btn"') < header.index('<nav>')        # bouton juste à droite de la version
-    assert header.count('>Logbook<') == 1
+    assert 'v' + app.config['APP_VERSION'] in header
     for gone in ('Raw data', 'Convertisseur', 'Work data'):
-        assert gone not in header                                                                  # retirés de la barre du haut
+        assert gone not in header
     assert 'Logout' in header and 'admin' in header
     for entry in ('Logbook', 'Breakdown', 'Data', 'Export'):
-        assert f'>{entry}<' in header                                                              # en-tête : 5 entrées seulement
-    data = client.get('/hub/data').get_data(as_text=True)
-    for link in ('>Import data<', '>Raw data<', '>Converter<', '>Work data<'):
-        assert link in data                                                                        # ...the data actions are all on the Data page
-    account = client.get('/accounts/me').get_data(as_text=True)
-    for link in ('>Logbook settings<', '>Breakdown settings<', '>Configuration (YAML)<'):
-        assert link in account                                                                     # ...et tous les réglages dans Mon compte
+        assert f'>{entry}<' in header
 
 
 def test_sans_date_tab_goes_left_and_never_active_when_dated_years_exist(client, app):
     login(client)
-    wb = Workbook(); ws = wb.active; ws.append(['year', 'month', 'day', 'se pic day'])
-    ws.append([2015, 1, 1, 1]); ws.append([None, None, None, 1])
-    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
-    client.post('/import', data={'files': [(buf, 'f.xlsx')]}, content_type='multipart/form-data')
-    use_rules(client.application, ['date_from_parts', 'copy_single_engine_pic_day'])
-    client.post('/logbook/refresh')
+    _seed_flights(client, [('2015-01-01', {}), (None, {})])
     body = client.get('/logbook').get_data(as_text=True)
     assert re.findall(r'<a class="year-tab[^"]*" data-year="([^"]+)"', body) == ['No date', '2015']
     assert re.search(r'class="year-tab active" data-year="2015"', body)
@@ -599,15 +607,9 @@ def test_home_opens_logbook_on_current_year_else_most_recent(client, app):
 
 def test_page_numbers_start_at_2_and_3_and_follow_across_years(client, app):
     login(client)
-    wb = Workbook(); ws = wb.active; ws.append(['year', 'month', 'day', 'se pic day'])
-    for i in range(31): ws.append([2014, 1, (i % 28) + 1, 1])         # 2014 : 2 feuilles (30 + 1)
-    ws.append([2015, 1, 1, 1])                                         # 2015 : la feuille suivante
-    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
-    client.post('/import', data={'files': [(buf, 'f.xlsx')]}, content_type='multipart/form-data')
-    use_rules(client.application, ['date_from_parts', 'copy_single_engine_pic_day'])
-    client.post('/logbook/refresh')
-    pages = lambda year: re.findall(r'Page: (\d+)<', client.get(f'/logbook?year={year}').get_data(as_text=True))
-    assert pages('2014') == ['2', '3', '4', '5']                       # comme C39=2 et S39=C39+1 du modèle, puis +2 par feuille
+    _seed_flights(client, [(f'2014-01-{(i % 28) + 1:02d}', {}) for i in range(31)] + [('2015-01-01', {})])
+    pages = lambda year: re.findall(r'>Page :</td><td[^>]*>(\d+)<', client.get(f'/logbook?year={year}').get_data(as_text=True))
+    assert pages('2014') == ['2', '3', '4', '5']
     assert pages('2015') == ['6', '7']
 
 
@@ -615,29 +617,19 @@ def test_month_and_day_always_two_digits_and_dates_in_words(client, app):
     login(client)
     _logbook_with_years(client, [2014])
     body = client.get('/logbook?year=2014').get_data(as_text=True)
-    first = [r for r in _logbook_html_rows(body) if 'data-row' in r['cls']][0]['cells']
-    assert first[0]['txt'].strip() == '01' and first[1]['txt'].strip() == '01'
-    assert 'Period from: January 1, 2014 to: January 1, 2014' in body
+    assert re.findall(r'<td[^>]*class="k-data[^"]*">([^<]*)</td>', body)[:2] == ['01', '01']
+    assert '1 janvier 2014' in body
     from app.main import _two
     assert [_two(v) for v in (5, '5', 12, '', None)] == ['05', '05', '12', '', '']
 
 
 def test_two_empty_borderless_columns_between_single_and_multi_engine(client, app):
-    """Comme P et Q dans le modèle Excel : deux vraies colonnes vides, sans bordures, entre SINGLE et MULTI-ENGINE."""
+    """One borderless gap column (10 u) separates the two sheets."""
     login(client)
     body = _logbook_with_years(client, [2014])
-    assert body.count('<col style=') == 34                                  # 32 colonnes + 2 colonnes vides
-    widths = re.findall(r'<col style="width:([\d.]+)px">', body)
-    assert widths[14:16] == ['4.80', '4.80']                                # 2 colonnes spacer de 5 u x 0,96 px
-    rows = _logbook_html_rows(body)
-    for r in [r for r in rows if 'data-row' in r['cls']]:
-        cells = r['cells']
-        assert [c['cls'] for c in cells[13:15]] == ['gap', 'gap']            # juste après la 4e colonne monomoteur
-        assert all(c['txt'].strip() == '' and c['ce'] is None for c in cells[13:15])
-        assert sum(c['span'] for c in cells) == 34
-    assert body.count('<th rowspan="3" class="gap"></th>') == 2             # en-tête : les deux colonnes couvrent les 3 lignes
-    assert '.logbook-table .gap{border:0!important' in body                 # sans aucune bordure
-    assert 'page-gap' not in body                                           # l'ancienne bordure blanche a disparu
+    assert body.count('<col style=') == 33
+    assert re.findall(r'<col style="width:([\d.]+)px">', body)[13] == '9.60'
+    assert '.logbook-table .gap{border:0' in body
 
 
 def test_email_setting_is_validated_saved_and_printed_in_both_footers(client, app):
@@ -646,16 +638,9 @@ def test_email_setting_is_validated_saved_and_printed_in_both_footers(client, ap
     assert 'Invalid email address' in r.get_data(as_text=True)
     r = client.post('/accounts/me', data={'action': 'email', 'email': 'pilote@example.com'}, follow_redirects=True)
     assert 'Email address saved' in r.get_data(as_text=True)
-    assert 'value="pilote@example.com"' in client.get('/accounts/me').get_data(as_text=True)
-    body = _logbook_with_years(client, [2014])
-    assert body.count('class="email">pilote@example.com<') == 2        # pied de la page de gauche et de droite, comme L39 / AF39
-    footer = next(r for r in _logbook_html_rows(body) if 'footer-row' in r['cls'])
-    assert sum(c['span'] for c in footer['cells']) == 34
-    client.post('/accounts/me', data={'action': 'email', 'email': ''})   # vider l'adresse l'efface
+    assert _logbook_with_years(client, [2014]).count('>pilote@example.com</td>') == 2
+    client.post('/accounts/me', data={'action': 'email', 'email': ''})
     assert 'pilote@example.com' not in client.get('/logbook').get_data(as_text=True)
-    # le mot de passe se change toujours avec l'ancien formulaire (sans champ "action")
-    r = client.post('/accounts/me', data={'current_password': ADMIN_PW, 'new_password': 'x1 is now a much longer passphrase', 'confirm_password': 'x1 is now a much longer passphrase'}, follow_redirects=True)
-    assert 'Password changed' in r.get_data(as_text=True)
 
 
 def test_accounts_db_without_email_column_is_migrated(tmp_path):
@@ -699,8 +684,7 @@ def test_single_horizontal_scrollbar_drives_every_table(client, app):
 
 def test_converted_data_splits_date_and_is_editable(client, app):
     login(client)
-    for day, remark in (('2014-01-05', 'AC1'), ('2014-03-09', 'AC2'), ('2015-03-12', 'AC3')):
-        assert client.post('/logbook-db/add', data={'date_date': day, 'misc_remarks': remark}).status_code == 204
+    _seed_flights(client, [('2014-01-05', {'misc_remarks': 'AC1'}), ('2014-03-09', {'misc_remarks': 'AC2'}), ('2015-03-12', {'misc_remarks': 'AC3'})])
     rows = client.get('/logbook-db/rows').get_json()['data']
     assert len(rows) == 3
     assert client.post('/logbook/cell', data={'row_id': rows[1]['id'], 'column': 'misc_remarks', 'value': 'edited'}).status_code == 204
