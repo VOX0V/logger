@@ -7,7 +7,7 @@
 {% set st=layout.styles %}{% set rh='%.2f'|format(layout.row_height_u * 0.96) %}
 .logbook-table th,.logbook-table td{border:1px solid {{ st.get('grid_color','#777777') }};padding:0 2px;height:{{rh}}px;line-height:{{rh}}px;text-align:center;vertical-align:{{ st.get('vertical_align','middle') }};white-space:nowrap;overflow:hidden}
 .logbook-table .k-group,.logbook-table .k-year,.logbook-table .k-sub,.logbook-table .k-leaf{font-size:{{ st.get('header_font_size',9) }}px;color:#111;background:{{ st.get('header_background','#ffffff') }};font-weight:700}
-.logbook-table .k-group{white-space:normal;line-height:1.3}
+.logbook-table .k-group,.logbook-table .k-sub,.logbook-table .k-leaf{white-space:pre-line;line-height:1.3}
 .logbook-table .k-sub{background:{{ st.get('subgroup_background','#d9d9d9') }}}.logbook-table .k-leaf{background:{{ st.get('leaf_background','#eeeeee') }};font-weight:400}
 .logbook-table .k-total,.logbook-table .k-label,.logbook-table .k-grand{background:{{ st.get('total_background','#eeeeee') }};font-weight:700}
 .logbook-table .k-label{font-style:italic;text-decoration:underline}.logbook-table .k-grand{background:{{ st.get('subgroup_background','#d9d9d9') }};font-size:14px}
