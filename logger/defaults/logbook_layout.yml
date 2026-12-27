@@ -54,6 +54,27 @@ labels:
   - October
   - November
   - December
+  # Months of the footer and signature dates, per sheet. Without these lists, "months" is used.
+  months_left:
+  - janvier
+  - février
+  - mars
+  - avril
+  - mai
+  - juin
+  - juillet
+  - août
+  - septembre
+  - octobre
+  - novembre
+  - décembre
+# Line thickness (screen in px, PDF in points) and colour of the thick lines. Thin lines use styles.grid_color.
+lines:
+  thick_color: '#000000'
+  web_thin_px: 1
+  web_thick_px: 2
+  pdf_thin_pt: 0.5
+  pdf_thick_pt: 1.5
 # Header: total number of rows, and rows used by each subgroup. A column label fills what is left.
 # Use "\n" inside double quotes for a line break in a title, subgroup or label.
 header:
@@ -84,7 +105,7 @@ footer:
   - text: '{page}'
     span: 2
     align: left
-  - text: 'Period from:'
+  - text: 'Période du :'
     span: 2
     align: right
   - text: '{first_date}'
@@ -109,13 +130,13 @@ footer:
   - text: ''
     span: 1
     align: left
-  - text: 'Period from:'
+  - text: 'Period from :'
     span: 2
     align: right
   - text: '{first_date}'
     span: 3
     align: left
-  - text: 'au :'
+  - text: 'to :'
     span: 1
     align: right
   - text: '{last_date}'

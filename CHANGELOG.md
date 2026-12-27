@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.9
+
+- Logbook footer dates: one month list per sheet (`labels.months_left`, `labels.months_right`).
+- Logbook footer drawn as one thick box without inner vertical lines.
+- Line thickness and thick line colour set in the layout file (`lines:`).
+
 ## 0.5.8
 
 - Cleanup: unused code removed, comments, messages, tests and documentation translated to English.

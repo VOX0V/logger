@@ -16,6 +16,15 @@ DEFAULT_STYLES = {"font_family": "Arial", "font_size": 10, "header_font_size": 9
                   "vertical_align": "middle"}
 
 
+DEFAULT_LINES = {"thick_color": "#000000", "web_thin_px": 1, "web_thick_px": 2, "pdf_thin_pt": 0.5, "pdf_thick_pt": 1.5}
+
+
+def _bad_line(key, value):
+    if key == "thick_color":
+        return not (isinstance(value, str) and HEX.match(value))
+    return _num(value, 0, 10) is None
+
+
 def _num(value, lo, hi):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not lo <= value <= hi:
         return None
@@ -47,6 +56,11 @@ def style_problems(styles):
 
 def layout_problems(layout):
     out = style_problems(layout.get("styles", {}))
+    lines = layout.get("lines") or {}
+    if not isinstance(lines, dict):
+        out.append("lines: a list of settings is expected.")
+    else:
+        out += [f"lines.{k}: invalid value." for k in DEFAULT_LINES if k in lines and _bad_line(k, lines[k])]
     for key, lo, hi in (("rows_per_page", 1, 200), ("row_height_u", 5, 200)):
         if key in layout and _num(layout[key], lo, hi) is None:
             out.append(f"{key}: number between {lo} and {hi} expected.")
@@ -58,6 +72,8 @@ def layout_problems(layout):
 
 def sanitize_layout(cfg):
     """Defence in depth at render time: any invalid value falls back to the default."""
+    raw = cfg.get("lines") if isinstance(cfg.get("lines"), dict) else {}
+    cfg["lines"] = {k: d if _bad_line(k, raw.get(k, d)) else raw.get(k, d) for k, d in DEFAULT_LINES.items()}
     styles = cfg.setdefault("styles", {})
     for key, default in DEFAULT_STYLES.items():
         if style_problems({key: styles.get(key, default)}):

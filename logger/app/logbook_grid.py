@@ -61,7 +61,7 @@ def build(layout, side, year, rows, summary, grand, page_no, email, fmt, two):
                 v = two(v)
             add(head + r, i, "" if v is None else v)
 
-    months = labels.get("months", [])
+    months = labels.get(f"months_{side}") or labels.get("months", [])
 
     def long_date(row):
         try:
@@ -107,7 +107,7 @@ def build(layout, side, year, rows, summary, grand, page_no, email, fmt, two):
     if 0 < pos < n:
         add(total - 1, pos, "", n - pos, 1, "footer")
     for cell in cells:
-        cell["sep"] = cell["c"] in separators
+        cell["sep"] = cell["c"] in separators and cell["k"] != "footer"
     return dict(widths=[float(c.get("width", 0)) for c in cols], cells=cells, rows=total, head=head, foot=head + per_page, separators=separators)
 
 
@@ -124,8 +124,9 @@ def web_page(layout, year, rows, summary, grand, page_no, email, fmt, two):
         for cell in sorted(sheet["cells"], key=lambda x: (x["r"], x["c"])):
             r = cell["r"]
             data = sheet["head"] <= r < sheet["foot"]
-            lines[r].append(dict(cell, left=cell["c"] == 0 and cell["k"] != "footer",
-                                 right=cell["c"] + cell["cs"] == len(sheet["widths"]) and cell["k"] != "footer",
+            lines[r].append(dict(cell, left=cell["c"] == 0,
+                                 right=cell["c"] + cell["cs"] == len(sheet["widths"]),
+                                 bottom=cell["k"] == "footer",          # the footer is one box, without inner vertical lines
                                  top=r in (0, sheet["head"], sheet["foot"], sheet["rows"] - 1),
                                  shade=shade(layout, r - sheet["head"]) if data else None))
     return dict(widths=left["widths"] + [float(layout.get("web_gap_u", 10))] + right["widths"], lines=lines)

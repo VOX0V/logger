@@ -71,3 +71,14 @@ def test_import_can_be_undone(app, admin):
     _import_and_apply(app, admin)
     assert admin.post("/review/journal/1/undo-import").status_code == 302
     assert _raw_rows(app) == []
+
+
+def test_footer_months_per_sheet_and_boxed_footer():
+    from app.config import DEFAULT_LOGBOOK_LAYOUT
+    from app.logbook_grid import web_page
+    rows = [{"year": 2025, "month": 1, "day": 5}]
+    page = web_page(DEFAULT_LOGBOOK_LAYOUT, "2025", rows, [{}, {}, {}], 0, 1, "", lambda v, d=1: v, lambda v: v)
+    footer = [c for c in page["lines"][-1] if c.get("k") == "footer"]
+    texts = [c["t"] for c in footer]
+    assert "5 janvier 2025" in texts and "5 January 2025" in texts
+    assert all(c["bottom"] and not c["sep"] for c in footer)

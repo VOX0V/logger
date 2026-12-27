@@ -5,7 +5,7 @@ so that it can be punched. A blank page is added first so that pages end up face
 All settings are in the `pdf:` section of logbook_layout.yml (integer unit: 1 u = 0.01 in)."""
 from io import BytesIO
 
-from reportlab.lib.colors import HexColor, black
+from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
@@ -28,7 +28,6 @@ PDF_DEFAULTS = {
 }
 U = 0.01 * 72                   # 1 unit in points
 PX = 0.75                       # 1 px (YAML heights and fonts) in points
-SECTION = 1.5
 def pdf_settings(layout):
     layout = layout or {}
     cfg = dict(PDF_DEFAULTS)
@@ -57,7 +56,8 @@ def _fit(text, width, font, size):
 def _page_table(side, year, rows, summary, grand, layout, cfg, page_no, email):
     """Table of one sheet ('left' or 'right'); returns (Table, width in points, x offset)."""
     from .main import _hours1, _two          # late import: main imports this module
-    st = layout["styles"]
+    st, ln = layout["styles"], layout["lines"]
+    thick, thick_color = ln["pdf_thick_pt"], HexColor(ln["thick_color"])
     entries = cfg[f"{side}_columns_u"]
     if sum(int(e["u"]) for e in entries) != cfg["page_width_u"]:
         raise ValueError(f"PDF: the {side} sheet totals {sum(int(e['u']) for e in entries)} u instead of {cfg['page_width_u']} (gutter and margin included).")
@@ -78,7 +78,7 @@ def _page_table(side, year, rows, summary, grand, layout, cfg, page_no, email):
     grid = [[""] * n for _ in range(total)]
     cmds = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
             ("LEFTPADDING", (0, 0), (-1, -1), 1), ("RIGHTPADDING", (0, 0), (-1, -1), 1),
-            ("INNERGRID", (0, 0), (-1, total - 2), 0.5, colour("grid_color", "#777777"))]
+            ("INNERGRID", (0, 0), (-1, total - 2), ln["pdf_thin_pt"], colour("grid_color", "#777777"))]
     for cell in sheet["cells"]:
         r, c, cs, rs, kind = cell["r"], cell["c"], cell["cs"], cell["rs"], cell["k"]
         start, end = (c, r), (c + cs - 1, r + rs - 1)
@@ -97,11 +97,11 @@ def _page_table(side, year, rows, summary, grand, layout, cfg, page_no, email):
             block = shade(layout, r - sheet["head"])
             if block is not None:
                 cmds.append(("BACKGROUND", start, end, HexColor(st["data_blocks"][block].get("color", "#ffffff"))))
-    cmds.append(("BOX", (0, 0), (-1, -1), SECTION, black))
+    cmds.append(("BOX", (0, 0), (-1, -1), thick, thick_color))
     for r in (sheet["head"], sheet["foot"], total - 1):
-        cmds.append(("LINEABOVE", (0, r), (-1, r), SECTION, black))
+        cmds.append(("LINEABOVE", (0, r), (-1, r), thick, thick_color))
     for c in sheet["separators"]:
-        cmds.append(("LINEBEFORE", (c, 0), (c, total - 2), SECTION, black))
+        cmds.append(("LINEBEFORE", (c, 0), (c, total - 2), thick, thick_color))
     rh = int(cfg["row_height_u"])
     if rh * total > cfg["page_height_u"] - int(cfg["offset_top_u"]):
         raise ValueError(f"PDF: {total} rows of {rh} u exceed the page height ({cfg['page_height_u']} u).")
