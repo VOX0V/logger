@@ -94,6 +94,9 @@ def scope_flights(by_month, year, month, scope):
 
 def build_monthly_pdf(cfg, year, month, type_label, by_month, profile):
     st, page, cols = cfg["style"], cfg["page"], cfg["columns"]
+    raw = cfg.get("lines") or {}
+    ln = {k: num(raw[k]) if 0 <= num(raw.get(k, -1)) <= 10 and raw.get(k) is not None else d
+          for k, d in (("header_pt", 1.2), ("grid_pt", 0.3), ("box_pt", 0.5), ("block_pt", 0.8))}
     colour = lambda k: colors.HexColor(st[k])
     align = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT}
 
@@ -138,19 +141,19 @@ def build_monthly_pdf(cfg, year, month, type_label, by_month, profile):
         for row in range(len(data) - n, len(data)):
             data[row][0], data[row][at] = data[row][at], data[row][0]
             spans.append(("SPAN", (0, row), (at, row)))
-    style = [("BACKGROUND", (0, 0), (-1, 0), colour("header")), ("LINEBELOW", (0, 0), (-1, 0), 1.2, colour("text")),
-             ("INNERGRID", (0, 0), (-1, -1), 0.3, colour("grid")), ("BOX", (0, 0), (-1, -1), 0.5, colour("border")),
+    style = [("BACKGROUND", (0, 0), (-1, 0), colour("header")), ("LINEBELOW", (0, 0), (-1, 0), ln["header_pt"], colour("text")),
+             ("INNERGRID", (0, 0), (-1, -1), ln["grid_pt"], colour("grid")), ("BOX", (0, 0), (-1, -1), ln["box_pt"], colour("border")),
              ("TOPPADDING", (0, 0), (-1, -1), st["padding_y"]), ("BOTTOMPADDING", (0, 0), (-1, -1), st["padding_y"]),
              ("LEFTPADDING", (0, 0), (-1, -1), st["padding_x"]), ("RIGHTPADDING", (0, 0), (-1, -1), st["padding_x"]),
              ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
     style += spans
     if n:
-        style.append(("LINEABOVE", (0, -n), (-1, -n), 1.2, colour("text")))
+        style.append(("LINEABOVE", (0, -n), (-1, -n), ln["header_pt"], colour("text")))
     for i, v in enumerate(vols):
         key = ("night" if v["night"] else "day") + ("_alternate" if i % 2 == 0 else "")
         style.append(("BACKGROUND", (0, i + 1), (-1, i + 1), colour(key)))
         if st["line_every"] and (i + 1) % st["line_every"] == 0:
-            style.append(("LINEBELOW", (0, i + 1), (-1, i + 1), 0.8, colour("border")))
+            style.append(("LINEBELOW", (0, i + 1), (-1, i + 1), ln["block_pt"], colour("border")))
     table = Table(data, colWidths=[c["width_cm"] * cm for c in cols], repeatRows=1)
     table.setStyle(TableStyle(style))
     doc.build([para(title, bold=True, size=st["title_size"]), Spacer(1, 5), table])

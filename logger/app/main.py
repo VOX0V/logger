@@ -6,7 +6,7 @@ from .auth import login_required, clear_confirmed
 from . import fields as efields
 from .importer import importable_rows
 from .import_profiles import list_profiles, load_profile, ensure_profile_columns, detect_profile, load_entities
-from .db import safe_identifier, connect, logbook_connect, user_root, current_username, PRIMARY_KEYS
+from .db import appdata_root, safe_identifier, connect, logbook_connect, user_root, current_username, PRIMARY_KEYS
 from .logbook_grid import web_page
 from .config import load_config, configurable_columns, load_logbook_layout, logbook_columns, load_data_view, load_logbook_view
 from .converter import list_logbook_rows, update_logbook_cell, update_logbook_date_part
@@ -191,6 +191,24 @@ def export_user_data():
     buf.seek(0)
     stamp=datetime.now().strftime("%Y%m%d-%H%M%S")
     return send_file(buf,mimetype="application/zip",as_attachment=True,download_name=f"{username}_backup_{stamp}.zip")
+
+@main_bp.route("/export/yml")
+@login_required
+def export_yml():
+    """One zip with every YAML setting of the user; administrators also get the shared ones."""
+    sources=[("", sorted(user_root(current_username()).glob("*.yml")), user_root(current_username()))]
+    if g.role == "admin":
+        sources.append(("shared/", sorted(appdata_root().rglob("*.yml")), appdata_root()))
+    log_event("data_export", target="yaml settings")
+    buf=io.BytesIO()
+    with zipfile.ZipFile(buf,"w",zipfile.ZIP_DEFLATED) as zf:
+        for prefix, files, root in sources:
+            for f in files:
+                if f.is_file() and not f.is_symlink():
+                    zf.write(f, arcname=prefix + f.relative_to(root).as_posix())
+    buf.seek(0)
+    stamp=datetime.now().strftime("%Y%m%d-%H%M%S")
+    return send_file(buf,mimetype="application/zip",as_attachment=True,download_name=f"{current_username()}_yml_{stamp}.zip")
 
 def _date_expr():
     """No computed year / month / day columns any more: the work data has its own date, year, month and day columns."""

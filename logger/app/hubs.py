@@ -34,6 +34,7 @@ def export():
         ("Work data (Excel)", "Work data table in Excel format.", ("main.logbook_table_export", {"fmt": "xlsx"}), False),
         ("Work data (CSV)", "Work data table in CSV format.", ("main.logbook_table_export", {"fmt": "csv"}), False),
         ("Work data (backup)", "Backup of the work data (logbook.db).", "main.export_logbook_data", False),
+        ("All settings (YAML)", "Every YAML file in one zip.", "main.export_yml", False),
         ("User folder backup", "Download a copy of your user folder.", "main.export_user_data", False),
         ("Aircraft types (Excel)", "List of aircraft types in Excel format (administrators).", "converter.aircrafts_export", True),
         ("Locations (Excel)", "List of locations in Excel format (administrators).", "converter.locations_export", True)]))

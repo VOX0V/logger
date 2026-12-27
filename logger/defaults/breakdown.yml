@@ -30,6 +30,14 @@ styles:
   text_align: center
   vertical_align: middle
   zero_color: '#cccccc'
+# Extra lines (cell borders: styles.border).
+lines:
+  color: '#000000'
+  section_pt: 1.2
+  qual_pt: 0.5
+  qual_px: 1
+# Columns. "type" and "total" stay first. section / group / label: headers; source: logbook column (default: key);
+# in_total: counted in TOTAL; hidden: true removes a column (the others are widened).
 columns:
 - key: type
   width: 55
@@ -37,44 +45,108 @@ columns:
   width: 55
 - key: single_engine_dual_day
   width: 62
+  section: SINGLE-ENGINE
+  group: Day
+  label: Dual
+  in_total: true
 - key: single_engine_pic_day
   width: 62
+  section: SINGLE-ENGINE
+  group: Day
+  label: PIC
+  in_total: true
 - key: single_engine_dual_night
   width: 62
+  section: SINGLE-ENGINE
+  group: Night
+  label: Dual
+  in_total: true
 - key: single_engine_pic_night
   width: 62
+  section: SINGLE-ENGINE
+  group: Night
+  label: PIC
+  in_total: true
 - key: multi_engine_dual_day
   width: 62
+  section: MULTI-ENGINE
+  group: Day
+  label: Dual
+  in_total: true
 - key: multi_engine_pic_day
   width: 62
+  section: MULTI-ENGINE
+  group: Day
+  label: PIC
+  in_total: true
 - key: multi_engine_copi_day
   width: 62
+  section: MULTI-ENGINE
+  group: Day
+  label: Co-Pilot
+  in_total: true
 - key: multi_engine_dual_night
   width: 62
+  section: MULTI-ENGINE
+  group: Night
+  label: Dual
+  in_total: true
 - key: multi_engine_pic_night
   width: 62
+  section: MULTI-ENGINE
+  group: Night
+  label: PIC
+  in_total: true
 - key: multi_engine_copi_night
   width: 62
+  section: MULTI-ENGINE
+  group: Night
+  label: Co-Pilot
+  in_total: true
 - key: ifr
   width: 62
+  section: INSTRUMENTS
+  label: IFR
 - key: hood
   width: 62
+  section: INSTRUMENTS
+  label: Hood
 - key: ftd
   width: 62
+  section: INSTRUMENTS
+  label: FTD
 - key: ifr_approach
   width: 62
+  section: INSTRUMENTS
+  label: IFR app
 - key: cross_country_dual_day
   width: 62
+  section: CROSS-COUNTRY
+  group: Day
+  label: Dual
 - key: cross_country_pic_day
   width: 62
+  section: CROSS-COUNTRY
+  group: Day
+  label: PIC
 - key: cross_country_dual_night
   width: 62
+  section: CROSS-COUNTRY
+  group: Night
+  label: Dual
 - key: cross_country_pic_night
   width: 62
+  section: CROSS-COUNTRY
+  group: Night
+  label: PIC
 - key: instruction_day
   width: 67
+  section: INSTRUCTION
+  label: Day
 - key: instruction_night
   width: 67
+  section: INSTRUCTION
+  label: Night
 rows:
 - ''
 - ''

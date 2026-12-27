@@ -12,7 +12,7 @@
 .bd-table th,.bd-table td{border:{{st.border}};padding:0 1px;height:{{ '%.2f'|format(cfg.row_height_u*k) }}px;line-height:{{ '%.2f'|format(cfg.row_height_u*k) }}px;text-align:{{st.text_align}};vertical-align:{{st.vertical_align}};overflow:hidden}
 .bd-table th{background:{{st.header_background}};font-size:{{st.header_font_size}}px}
 .bd-table select{width:100%;font:inherit;font-weight:bold;border:0;background:transparent;padding:0;height:100%}
-.bd-q td,.bd-q th{border:1px solid #000;font-size:11px;padding:0 3px;text-align:center}
+.bd-q td,.bd-q th{border:{{cfg.lines.qual_px}}px solid {{cfg.lines.color}};font-size:11px;padding:0 3px;text-align:center}
 .bd-reg p{margin:0 0 4px;font-weight:bold;font-size:11px;line-height:1.25}
 </style>
 <div class="page-head"><h2>{{title}}</h2></div>

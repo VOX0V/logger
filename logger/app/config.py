@@ -186,7 +186,10 @@ def load_breakdown(username=None):
     for k in ("styles", "top_widths_u"):
         cfg[k] = {**DEFAULT_BREAKDOWN[k], **(raw.get(k) or {})} if isinstance(raw.get(k), dict) else cfg[k]
     given = {c.get("key"): c for c in (raw.get("columns") or []) if isinstance(c, dict)}
-    cfg["columns"] = [{"key": c["key"], "width": given.get(c["key"], c).get("width", c["width"])} for c in DEFAULT_BREAKDOWN["columns"]]
+    base = {c["key"]: c for c in DEFAULT_BREAKDOWN["columns"]}
+    # the user's order, completed with the default columns that the file does not list; "type" and "total" stay first
+    keys = ["type", "total"] + [k for k in [*given, *base] if k not in ("type", "total")]
+    cfg["columns"] = [{**base.get(k, {}), **given.get(k, {}), "key": k} for k in dict.fromkeys(keys) if k]
     if isinstance(raw.get("rows"), list):
         cfg["rows"] = [str(x or "").strip() for x in raw["rows"]][:60]
     return sanitize_breakdown(cfg)

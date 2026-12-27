@@ -23,8 +23,8 @@ GROUPS = [
     ("Instruments", [("ifr", "IFR"), ("hood", "Hood"), ("ftd", "FTD"), ("ifr_approach", "IFR app")]),
     ("Cross-country — day", [("cross_country_dual_day", "Dual"), ("cross_country_pic_day", "PIC")]),
     ("Cross-country — night", [("cross_country_dual_night", "Dual"), ("cross_country_pic_night", "PIC")]),
-    ("Instruction", [("instruction_day", "Day"), ("instruction_night", "Nuit")]),
-    ("Atterrissages", [("landings_day", "Day"), ("landings_night", "Nuit")]),
+    ("Instruction", [("instruction_day", "Day"), ("instruction_night", "Night")]),
+    ("Landings", [("landings_day", "Day"), ("landings_night", "Night")]),
 ]
 TEXT_FIELDS = {c for c, _ in GROUPS[0][1]}
 INT_FIELDS = {"landings_day", "landings_night"}

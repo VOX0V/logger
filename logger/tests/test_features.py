@@ -82,3 +82,14 @@ def test_footer_months_per_sheet_and_boxed_footer():
     texts = [c["t"] for c in footer]
     assert "5 janvier 2025" in texts and "5 January 2025" in texts
     assert all(c["bottom"] and not c["sep"] for c in footer)
+
+
+def test_yaml_export_and_hidden_breakdown_column(app, admin):
+    import zipfile
+    from app.breakdown import columns, geometry
+    from app.config import DEFAULT_BREAKDOWN
+    names = zipfile.ZipFile(io.BytesIO(admin.get("/export/yml").data)).namelist()
+    assert "admin_layout.yml" in names
+    cfg = {**DEFAULT_BREAKDOWN, "columns": [{**c, "hidden": c["key"].startswith("instruction")} for c in DEFAULT_BREAKDOWN["columns"]]}
+    assert not any(c[0] == "INSTRUCTION" for c in columns(cfg))
+    assert abs(sum(geometry(cfg)["widths"]) - (cfg["page_width_u"] - 2 * cfg["margin_u"])) < 0.01

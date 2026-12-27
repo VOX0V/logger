@@ -15,27 +15,25 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from .auth import login_required
 from . import fields as efields
-from .config import load_breakdown, load_logbook_layout, save_breakdown
+from .config import DEFAULT_BREAKDOWN, load_breakdown, load_logbook_layout, save_breakdown
 from .db import logbook_connect
 from .seclog import log_event
 
 breakdown_bp = Blueprint("breakdown", __name__, url_prefix="/breakdown")
 U = 0.72                                   # 1 u en points (1 u = 0,01 po)
 
-# (section, day/night group — "" if none, label, logbook column). Same order as the Excel report.
-COLS = (
-    [("SINGLE-ENGINE", g, l, f"single_engine_{k}_{d}") for g, d in (("Day", "day"), ("Night", "night"))
-     for l, k in (("Dual", "dual"), ("PIC", "pic"))]
-    + [("MULTI-ENGINE", g, l, f"multi_engine_{k}_{d}") for g, d in (("Day", "day"), ("Night", "night"))
-       for l, k in (("Dual", "dual"), ("PIC", "pic"), ("Co-Pilot", "copi"))]
-    + [("INSTRUMENTS", "", "IFR", "ifr"), ("INSTRUMENTS", "", "Hood", "hood"), ("INSTRUMENTS", "", "FTD", "ftd"),
-       ("INSTRUMENTS", "", "IFR app", "ifr_approach")]
-    + [("CROSS-COUNTRY", g, l, f"cross_country_{k}_{d}") for g, d in (("Day", "day"), ("Night", "night"))
-       for l, k in (("Dual", "dual"), ("PIC", "pic"))]
-    + [("INSTRUCTION", "", "Day", "instruction_day"), ("INSTRUCTION", "", "Night", "instruction_night")]
-)
-SECTIONS = list(dict.fromkeys(c[0] for c in COLS))
-AIRCRAFT_COLS = [c[3] for c in COLS if c[0] in ("SINGLE-ENGINE", "MULTI-ENGINE")]   # TOTAL = single + multi engine hours
+
+
+def columns(cfg, visible=True):
+    """Data columns of breakdown.yml as (section, day/night group, label, logbook column, counted in TOTAL)."""
+    return [(c.get("section", ""), c.get("group", ""), c.get("label", c["key"]), c.get("source") or c["key"], bool(c.get("in_total")))
+            for c in cfg["columns"] if c["key"] not in ("type", "total") and not (visible and c.get("hidden"))]
+
+
+def sections_of(cols):
+    return list(dict.fromkeys(c[0] for c in cols))
+
+
 TURBINE_TYPES = {"turbine", "turbofan", "turboprop", "turboshaft"}
 
 TITLE = "FLIGHT TIME BREAKDOWN"
@@ -79,10 +77,14 @@ def spaced(n):
     return f"{n:,}".replace(",", " ")
 
 
-def build_report(rows, types, profile, email, quals, selected, today=None):
+def build_report(rows, types, profile, email, quals, selected, today=None, cfg=None):
     """rows: logbook rows; types: aircraft_types rows (dicts); quals: [{name, expiry, days}]; selected: type code per table line."""
     today = today or date.today()
-    zeros = lambda: dict.fromkeys((c[3] for c in COLS), 0.0)
+    cfg = cfg or DEFAULT_BREAKDOWN
+    every, cols = columns(cfg, visible=False), columns(cfg)
+    counted_cols = [c[3] for c in every if c[4]]          # hidden hour columns still count in TOTAL
+    sections = sections_of(cols)
+    zeros = lambda: dict.fromkeys((c[3] for c in every), 0.0)
     by_type, dates = {}, []
     for r in rows:
         try:
@@ -96,7 +98,7 @@ def build_report(rows, types, profile, email, quals, selected, today=None):
             continue
         dates.append(d)
         acc = by_type.setdefault(code, zeros())
-        for c in COLS:
+        for c in every:
             acc[c[3]] += num(r.get(c[3]))
     known = {t["code"].upper(): t for t in types}
     lines, tot, seen = [], zeros(), set()
@@ -106,7 +108,7 @@ def build_report(rows, types, profile, email, quals, selected, today=None):
         counted = bool(code) and code not in seen          # a type chosen twice is only counted once
         seen.add(code)
         vals = by_type.get(code, zeros()) if counted else zeros()
-        total = sum(vals[k] for k in AIRCRAFT_COLS)
+        total = sum(vals[k] for k in counted_cols)
         for k, v in vals.items():
             tot[k] += v
         t = known.get(code) or {}
@@ -114,23 +116,23 @@ def build_report(rows, types, profile, email, quals, selected, today=None):
             cat[t["category"]] += total
         if t.get("category") != "simulator" and t.get("engine_type") in TURBINE_TYPES:
             cat["turbine"] += total
-        lines.append({"code": code, "total": total, "cells": [vals[c[3]] for c in COLS]})
+        lines.append({"code": code, "total": total, "cells": [vals[c[3]] for c in cols]})
     unassigned = sorted((c, sum(v.values())) for c, v in by_type.items() if c not in seen and any(v.values()))
-    return {"lines": lines, "total": sum(tot[k] for k in AIRCRAFT_COLS), "cells_total": [tot[c[3]] for c in COLS],
-            "section_totals": [sum(tot[c[3]] for c in COLS if c[0] == s) for s in SECTIONS], "cat": cat,
+    return {"lines": lines, "total": sum(tot[k] for k in counted_cols), "cells_total": [tot[c[3]] for c in cols], "cols": cols, "sections": sections,
+            "section_totals": [sum(tot[c[3]] for c in cols if c[0] == s) for s in sections], "cat": cat,
             "unassigned": unassigned, "name": " ".join(x for x in (profile.get("first_name"), profile.get("pilot_name")) if x),
             "license": profile.get("license_number", ""), "phone": profile.get("phone", ""), "email": email or "",
             "quals": quals, "date": today.isoformat(), "period": (min(dates).isoformat(), max(dates).isoformat()) if dates else None}
 
 
-def header_rows():
+def header_rows(cols):
     """Three header rows (without the two left columns Type / TOTAL) as (text, colspan, rowspan) lists."""
-    r1 = [(s, sum(1 for c in COLS if c[0] == s), 1) for s in SECTIONS]
+    r1 = [(s, sum(1 for c in cols if c[0] == s), 1) for s in sections_of(cols)]
     r2, r3 = [], []
-    for c in COLS:
+    for c in cols:
         if c[1]:
             if not r2 or r2[-1][3] != (c[0], c[1]):
-                r2.append((c[1], sum(1 for x in COLS if x[:2] == c[:2]), 1, (c[0], c[1])))
+                r2.append((c[1], sum(1 for x in cols if x[:2] == c[:2]), 1, (c[0], c[1])))
             r3.append((c[2], 1, 1))
         else:
             r2.append((c[2], 1, 2, (c[0], "")))
@@ -150,7 +152,11 @@ def row_colors(n, lb_styles):
 def geometry(cfg):
     """Checks that the layout fits the page and returns the positions (in u, from the top of the page)."""
     m, W, H = cfg["margin_u"], cfg["page_width_u"], cfg["page_height_u"]
-    inner, widths = W - 2 * m, [c["width"] for c in cfg["columns"]]
+    inner = W - 2 * m
+    widths = [c["width"] for c in cfg["columns"] if not c.get("hidden")]
+    if any(c.get("hidden") for c in cfg["columns"]) and sum(widths) > 0:       # the visible columns share the freed width
+        scale = inner / sum(widths)
+        widths = [w * scale for w in widths]
     if abs(sum(widths) - inner) > 0.01:
         raise ValueError(f"Breakdown: the columns total {sum(widths):g} u instead of {inner:g} u (page_width_u - 2 x margin_u).")
     tw = cfg["top_widths_u"]
@@ -262,16 +268,17 @@ def build_pdf(rep, cfg, geo, lb_styles, license_img=None):
     q += [[x["name"], dmy(x["expiry"]), spaced(x["days"])] for x in rep["quals"]]
     qt = Table(q, colWidths=[X(tw["right"]) * p for p in (0.42, 0.29, 0.29)], rowHeights=[X(qrh)] * len(q))
     qt.setStyle(TableStyle([("SPAN", (0, 0), (-1, 0)), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 7),
-                            ("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOX", (0, 0), (-1, -1), 0.5, colors.black),
-                            ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.black), ("TOPPADDING", (0, 0), (-1, -1), 0),
+                            ("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOX", (0, 0), (-1, -1), cfg["lines"]["qual_pt"], colors.HexColor(cfg["lines"]["color"])),
+                            ("LINEBELOW", (0, 0), (-1, 0), cfg["lines"]["qual_pt"], colors.HexColor(cfg["lines"]["color"])), ("TOPPADDING", (0, 0), (-1, -1), 0),
                             ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
     qt.wrapOn(c, W, H)
     qt.drawOn(c, X(xr), Y(y_top + top_h))
     # matrix
-    ncol = 2 + len(COLS)
+    cols, sections, ln_cfg = rep["cols"], rep["sections"], cfg["lines"]
+    ncol = 2 + len(cols)
     data = [[None] * ncol for _ in range(3)]
     spans = [("SPAN", (0, 0), (1, 1))]
-    r1, r2, r3 = header_rows()
+    r1, r2, r3 = header_rows(cols)
     for row, items in enumerate((r1, r2, r3)):
         col = 2
         for label, cs, rs in items:
@@ -291,8 +298,8 @@ def build_pdf(rep, cfg, geo, lb_styles, license_img=None):
     data.append(["TOTAL", fmt(rep["total"])] + [fmt(v) for v in rep["cells_total"]])
     sub = ["", ""]
     col = 2
-    for s, v in zip(SECTIONS, rep["section_totals"]):
-        n = sum(1 for x in COLS if x[0] == s)
+    for s, v in zip(sections, rep["section_totals"]):
+        n = sum(1 for x in cols if x[0] == s)
         sub += [fmt(v)] + [""] * (n - 1)
         spans.append(("SPAN", (col, len(data)), (col + n - 1, len(data))))
         col += n
@@ -316,12 +323,12 @@ def build_pdf(rep, cfg, geo, lb_styles, license_img=None):
             style.append(("BACKGROUND", (0, first + i), (-1, first + i), colors.HexColor(color)))
         for j, v in enumerate(rep["lines"][i]["cells"] + [rep["lines"][i]["total"]]):
             if not v:
-                style.append(("TEXTCOLOR", (j + 2 if j < len(COLS) else 1, first + i), (j + 2 if j < len(COLS) else 1, first + i),
+                style.append(("TEXTCOLOR", (j + 2 if j < len(cols) else 1, first + i), (j + 2 if j < len(cols) else 1, first + i),
                               colors.HexColor(st["zero_color"])))
     pos = 2
-    for s in SECTIONS[:-1]:
-        pos += sum(1 for x in COLS if x[0] == s)
-        style.append(("LINEBEFORE", (pos, 0), (pos, last), 1.2, colors.black))
+    for s in sections[:-1]:
+        pos += sum(1 for x in cols if x[0] == s)
+        style.append(("LINEBEFORE", (pos, 0), (pos, last), ln_cfg["section_pt"], colors.HexColor(ln_cfg["color"])))
     tbl.setStyle(TableStyle(style))
     _, th = tbl.wrapOn(c, W, H)
     tbl.drawOn(c, X(m), Y(geo["y_table"]) - th)
@@ -359,7 +366,7 @@ def _context():
     except (KeyError, IndexError, TypeError):
         email = ""
     types = list_logbook_types()
-    rep = build_report(rows, types, catalog.load_profile(g.username), email, _quals(), cfg["rows"])
+    rep = build_report(rows, types, catalog.load_profile(g.username), email, _quals(), cfg["rows"], cfg=cfg)
     return cfg, rep, types
 
 
@@ -373,11 +380,11 @@ def index():
     except ValueError as exc:
         geo, error = None, str(exc)
     codes = [t["code"] for t in types]
-    r1, r2, r3 = header_rows()
+    r1, r2, r3 = header_rows(rep["cols"])
     from .license_image import url as license_url
     return render_template("breakdown.html", license_url=license_url(g.username), cfg=cfg, geo=geo, error=error, rep=rep, codes=codes, headers=(r1, r2, r3),
                            colors=row_colors(len(rep["lines"]), lb), rac_title=RAC_TITLE, rac_text=RAC_TEXT, certify=CERTIFY,
-                           title=cfg.get("title") or TITLE, sections=SECTIONS, cols=COLS, dmy=dmy, spaced=spaced, fmt=fmt)
+                           title=cfg.get("title") or TITLE, sections=rep["sections"], cols=rep["cols"], dmy=dmy, spaced=spaced, fmt=fmt)
 
 
 @breakdown_bp.route("/rows", methods=["POST"])

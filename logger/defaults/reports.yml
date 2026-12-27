@@ -62,3 +62,10 @@ style:
   day_alternate: '#F0F0F0'
   night: '#C2DCEF'
   night_alternate: '#D6E8F7'
+
+# Line thickness of the PDF, in points (colours: style.text, style.grid, style.border).
+lines:
+  header_pt: 1.2
+  grid_pt: 0.3
+  box_pt: 0.5
+  block_pt: 0.8

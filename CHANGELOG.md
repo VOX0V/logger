@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.10
+
+- Export: all YAML settings in one zip (shared ones for administrators).
+- Breakdown: columns (section, group, label, source, hidden) and extra lines set in `breakdown.yml`.
+- Reports: PDF line thickness set in `reports.yml`.
+- New login page layout; remaining French messages translated.
+
 ## 0.5.9
 
 - Logbook footer dates: one month list per sheet (`labels.months_left`, `labels.months_right`).

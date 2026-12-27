@@ -99,6 +99,12 @@ BD_NUMBERS = {"page_width_u": (300, 3000), "page_height_u": (300, 3000), "margin
               "totals_height_u": (20, 300)}
 
 
+def _bad_bd_line(key, value):
+    if key == "color":
+        return not (isinstance(value, str) and HEX.match(value))
+    return _num(value, 0, 10) is None
+
+
 def breakdown_problems(cfg):
     """Problems (empty list = valid) of a breakdown.yml."""
     out = style_problems(cfg.get("styles", {}))
@@ -135,7 +141,10 @@ def sanitize_breakdown(cfg):
     for k in ("left", "middle", "right"):
         if _num(cfg["top_widths_u"].get(k), 10, 3000) is None:
             cfg["top_widths_u"][k] = D["top_widths_u"][k]
-    for col, dflt in zip(cfg["columns"], D["columns"]):
+    widths = {c["key"]: c["width"] for c in D["columns"]}
+    for col in cfg["columns"]:
         if _num(col.get("width"), 0, 3000) is None:
-            col["width"] = dflt["width"]
+            col["width"] = widths.get(col["key"], 60)
+    raw = cfg.get("lines") if isinstance(cfg.get("lines"), dict) else {}
+    cfg["lines"] = {k: raw[k] if k in raw and not _bad_bd_line(k, raw[k]) else d for k, d in D["lines"].items()}
     return cfg

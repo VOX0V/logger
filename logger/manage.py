@@ -43,7 +43,7 @@ def main(argv=None):
         elif args.command == "reset-password":
             account = get_account_by_username(args.username)
             if not account:
-                print("Compte introuvable.", file=sys.stderr)
+                print("Account not found.", file=sys.stderr)
                 return 1
             password = passwords.generate_password()
             set_password(account["id"], password, must_change=True)       # also revokes all their sessions
@@ -53,7 +53,7 @@ def main(argv=None):
         elif args.command in ("activate", "set-role"):
             account = get_account_by_username(args.username)
             if not account:
-                print("Compte introuvable.", file=sys.stderr)
+                print("Account not found.", file=sys.stderr)
                 return 1
             try:
                 if args.command == "activate":
@@ -69,7 +69,7 @@ def main(argv=None):
                 return 1
         elif args.command == "purge-deleted":
             if args.days < 1:
-                print("--days doit valoir au moins 1.", file=sys.stderr)
+                print("--days must be at least 1.", file=sys.stderr)
                 return 1
             from app.db import purge_deleted
             names = purge_deleted(args.days, dry_run=args.dry_run)
