@@ -1,0 +1,127 @@
+"""Regressions from audit 0.2.1: data loss on rename / import, account migration, flight merging,
+Excel export, logbook layout, deeply nested YAML."""
+import io
+import sqlite3
+from pathlib import Path
+
+import pytest
+import yaml
+from openpyxl import Workbook, load_workbook
+
+from conftest import REFERER
+
+CSV_HEADS = ["year", "month", "day", "type", "registration", "copilot", "departure", "arrival", "remarks"]
+
+
+def _columns(app):
+    from app.config import configurable_columns, load_config
+    with app.app_context():
+        return {c["column"]: c for c in configurable_columns(load_config("admin"))}
+
+
+def _csv(app, rows):
+    cols = _columns(app)
+    lines = [",".join(cols[h]["import_rules"][0] for h in CSV_HEADS)]
+    lines += [",".join(str(x) for x in row) for row in rows]
+    return "\n".join(lines).encode()
+
+
+def _import(web, data, name="vols.csv"):
+    r = web.c.post("/import", data={"files": (io.BytesIO(data), name), "csrf_token": web.token()},
+                   headers=REFERER, follow_redirects=True)
+    assert r.status_code == 200
+
+
+def _users_db(app):
+    return sqlite3.connect(Path(app.config["USERS_DIR"]) / "admin" / "admin_data.db")
+
+
+FIRST = [[2024, 5, 3, "B738", "C-ABCD", "Jones", "CYUL", "CYYZ", "AC100 test"]]
+SECOND = [[2024, 6, 10, "C172", "C-WXYZ", "Brown", "CYHU", "CYQB", "AC200 autre"]]
+
+
+def test_import_never_drops_a_column_missing_from_the_config(app, admin):
+    from app.db import connect
+    from test_app import HEADS, _import_raw
+    _import_raw(app, HEADS, [[2024, 1, 1, 'C-AAAA', 'CYUL', 'CYYZ', 'KEEP-ME']])
+    _import_raw(app, HEADS[:-1], [[2024, 2, 2, 'C-BBBB', 'CYUL', 'KEWR']])      # second file without remarks
+    with app.app_context():
+        conn = connect(username='admin')
+        values = [r[0] for r in conn.execute('SELECT misc_remarks FROM users ORDER BY technical_raw_id')]
+        conn.close()
+    assert values[0] == 'KEEP-ME' and len(values) == 2
+
+
+def test_migration_refuses_accounts_differing_only_by_case(make_app):
+    from app import SetupError
+    from app.accounts import init_accounts_db
+    from app.db import accounts_connect
+    app = make_app()
+    with app.app_context():
+        conn = accounts_connect()
+        assert "idx_accounts_username_nocase" in [r[1] for r in conn.execute("PRAGMA index_list(accounts)")]
+        conn.execute("DROP INDEX idx_accounts_username_nocase")
+        conn.execute("INSERT INTO accounts (username, password_hash, role) VALUES ('Admin', 'x', 'user')")
+        conn.commit(); conn.close()
+        with pytest.raises(SetupError, match="admin"):
+            init_accounts_db()
+
+
+def test_merge_never_mixes_up_flights_whatever_the_order(app):
+    from app.merge import merge_context, plan_merge
+    cols = ["date_date", "aircraft_type", "aircraft_registration", "misc_remarks", "misc_flight_number", "time_flight_decimal"]
+    base = {"date_date": "2024-05-03", "aircraft_type": "B738", "time_flight_decimal": "1.2"}
+    existing = [{**base, "id": 1, "aircraft_registration": None, "misc_remarks": "AC100 YUL-YYZ", "misc_flight_number": "AC100"}]
+    f100 = {**base, "misc_remarks": "AC100 YUL-YYZ", "misc_flight_number": "AC100", "aircraft_registration": "C-FAAA"}
+    f200 = {**base, "misc_remarks": "AC200 YYZ-YUL", "misc_flight_number": "AC200", "aircraft_registration": "C-FBBB"}
+    with app.app_context():
+        for incoming in ([f100, f200], [f200, f100]):
+            inserts, updates, stats = plan_merge([dict(e) for e in existing], [dict(x) for x in incoming], cols, merge_context())
+            assert [i["misc_flight_number"] for i in inserts] == ["AC200"]
+            assert updates == [(1, {"aircraft_registration": "C-FAAA"})]
+            assert stats["disagreements"] == 0
+
+
+def _sheet(lines=()):
+    wb = Workbook(); ws = wb.active; ws.title = "2024"
+    ws.cell(31, 8).value = "GRAND TOTAL"
+    for i, (month, day, remarks, reg) in enumerate(lines, 1):
+        ws.cell(i, 2).value, ws.cell(i, 3).value = month, day
+        ws.cell(i, 10).value, ws.cell(i, 5).value = remarks, reg
+    return wb
+
+
+def test_export_adds_a_flight_when_the_sheet_line_is_another_aircraft():
+    from app.export import update_workbook
+    rows = [{"date": "2024-05-03", "remarks": "", "aircraft_type": "C172", "registration": "C-ZZZZ", "single_engine_pic_day": "1.0"}]
+    report = update_workbook(_sheet([(5, 3, None, "C-AAAA")]), rows)["sheets"][0]
+    assert report["added"] == 1 and report["present"] == 0
+
+
+def test_export_twice_adds_nothing_new():
+    from app.export import update_workbook
+    rows = [{"date": "2024-05-03", "remarks": "AC100 YUL-YYZ", "aircraft_type": "B738", "registration": "C-FAAA", "multi_engine_pic_day": "1.2"},
+            {"date": "2024-05-03", "remarks": "AC100 YYZ-YUL", "aircraft_type": "B738", "registration": "C-FAAA", "multi_engine_pic_day": "1.3"}]
+    wb = _sheet()
+    assert update_workbook(wb, rows)["sheets"][0]["added"] == 2
+    buffer = io.BytesIO(); wb.save(buffer); buffer.seek(0)
+    second = update_workbook(load_workbook(buffer), rows)["sheets"][0]
+    assert second["added"] == 0 and second["present"] == 2
+
+
+BLOCK = lambda n, color: {"name": f"b{n}", "rows": 10, "color": color}
+
+
+@pytest.mark.parametrize("blocks", [[], [BLOCK(1, "#f1dddd")], [BLOCK(1, "#f1dddd"), BLOCK(2, "#dce7f2")]])
+def test_logbook_page_survives_fewer_than_three_color_blocks(app, admin, blocks):
+    path = Path(app.config["USERS_DIR"]) / "admin" / "admin_layout.yml"
+    layout = yaml.safe_load(path.read_text(encoding="utf-8"))
+    layout["styles"]["data_blocks"] = blocks
+    path.write_text(yaml.safe_dump(layout, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert admin.get("/logbook").status_code == 200
+
+
+def test_yaml_validation_reports_absurd_nesting_instead_of_crashing():
+    from app.yamledit import validate
+    deep = "columns: " + "[" * 20000 + "]" * 20000
+    assert "nested" in validate("layout", deep)

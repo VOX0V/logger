@@ -1,0 +1,201 @@
+# Logbook layout: headers, columns, totals and footer (web page and PDF).
+# 1 u = 0.01 in. Each sheet: sum of visible column widths of one side + its gutter = page_width_u.
+# groups.title_rows: header rows used by the group title (2 or 3). width of a hidden column is ignored.
+# footer.span: number of columns (0 = all remaining).
+title: Logbook
+rows_per_page: 30
+row_height_u: 22
+first_page_number: 2
+web_gap_u: 10
+total_row_height_u: 22
+pdf:
+  page_width_u: 1100
+  page_height_u: 850
+  offset_top_u: 0
+  blank_first_page: true
+  gutter_left_u: 29
+  gutter_right_u: 38
+  margin_outer_u: 2
+  center_vertical: true
+styles:
+  font_family: Arial
+  font_size: 10
+  header_font_size: 9
+  border: '1px solid #000000'
+  header_background: '#ffffff'
+  total_background: '#eeeeee'
+  text_align: center
+  vertical_align: middle
+  alternate_white: true
+  data_blocks:
+  - name: block1
+    rows: 10
+    color: '#f1dddd'
+  - name: block2
+    rows: 10
+    color: '#dce7f2'
+  - name: block3
+    rows: 10
+    color: '#eaf1dc'
+  subgroup_background: '#d9d9d9'
+  leaf_background: '#eeeeee'
+  grid_color: '#777777'
+labels:
+  months:
+  - January
+  - February
+  - March
+  - April
+  - May
+  - June
+  - July
+  - August
+  - September
+  - October
+  - November
+  - December
+# Header: total number of rows, and rows used by each subgroup. A column label fills what is left.
+# Use "\n" inside double quotes for a line break in a title, subgroup or label.
+header:
+  rows: 4
+  subgroup_rows: 1
+# Totals under the data. rows: one line per total. block: cells at the left of label_column, line by line.
+# Placeholders: {first_date} {last_date} {grand_total}. style: total or grand.
+summary:
+  label_column: remarks
+  rows:
+  - {key: page_totals, label: Page Totals}
+  - {key: forwarded, label: Totals forwarded}
+  - {key: to_date, label: Totals to date}
+  block:
+  - - {text: '', span: 3, rows: 2}
+    - {text: '{last_date}', span: 2, rows: 2}
+    - {text: GRAND TOTAL, span: 3, rows: 2, style: grand}
+  - []
+  - - {text: Signature, span: 3}
+    - {text: Date, span: 2}
+    - {text: '{grand_total}', span: 3, style: grand}
+# Last line of each sheet.
+footer:
+  left:
+  - text: 'Page :'
+    span: 1
+    align: right
+  - text: '{page}'
+    span: 2
+    align: left
+  - text: 'Period from:'
+    span: 2
+    align: right
+  - text: '{first_date}'
+    span: 2
+    align: left
+  - text: 'au :'
+    span: 1
+    align: right
+  - text: '{last_date}'
+    span: 1
+    align: left
+  - text: '{email}'
+    span: 0
+    align: center
+  right:
+  - text: 'Page :'
+    span: 1
+    align: right
+  - text: '{page}'
+    span: 1
+    align: left
+  - text: ''
+    span: 1
+    align: left
+  - text: 'Period from:'
+    span: 2
+    align: right
+  - text: '{first_date}'
+    span: 3
+    align: left
+  - text: 'au :'
+    span: 1
+    align: right
+  - text: '{last_date}'
+    span: 5
+    align: left
+  - text: '{email}'
+    span: 0
+    align: center
+groups:
+  date:
+    title: YEAR
+    title_rows: 2
+    show_year: true
+  aircraft:
+    title: AIRCRAFT
+    title_rows: 3
+  crew:
+    title: FLIGHT CREW
+    title_rows: 3
+  route:
+    title: ROUTE OF FLIGHT
+    title_rows: 3
+  remarks:
+    title: REMARKS
+    title_rows: 3
+  single_engine:
+    title: SINGLE-ENGINE
+    title_rows: 2
+    separator: true
+  multi_engine:
+    title: MULTI-ENGINE
+    title_rows: 2
+    separator: true
+  instruments:
+    title: INSTRUMENTS
+    title_rows: 2
+    separator: true
+  cross_country:
+    title: CROSS-COUNTRY
+    title_rows: 2
+    separator: true
+  landings:
+    title: TAKEOFFS & LANDINGS
+    title_rows: 2
+    separator: true
+  instruction:
+    title: INSTRUCTION
+    title_rows: 2
+    separator: true
+columns:
+- {key: year, label: YEAR, width: 0, side: left, group: date, db_column: date_year, date_part: year, hidden: true}
+- {key: month, label: Month, width: 51, side: left, group: date, db_column: date_month, date_part: month, format: two}
+- {key: day, label: Day, width: 51, side: left, group: date, db_column: date_day, date_part: day, format: two}
+- {key: type, label: Type, width: 51, side: left, group: aircraft, db_column: aircraft_type}
+- {key: registration, label: Registr., width: 65, side: left, group: aircraft, db_column: aircraft_registration}
+- {key: pilot, label: Pilot, width: 90, side: left, group: crew, db_column: crew_pilot_name}
+- {key: copilot, label: Co-Pilot, width: 90, side: left, group: crew, db_column: crew_copilot_name}
+- {key: departure, label: Departure, width: 77, side: left, group: route, db_column: location_departure_code}
+- {key: arrival, label: Arrival, width: 77, side: left, group: route, db_column: location_arrival_code}
+- {key: remarks, label: 'Exercise, Mission, Flight Number…', width: 287, side: left, group: remarks, db_column: misc_remarks}
+- {key: se_dual_day, label: Dual, width: 58, side: left, group: single_engine, db_column: time_se_dual_day, subgroup: Day, grand_total: true}
+- {key: se_pic_day, label: PIC, width: 58, side: left, group: single_engine, db_column: time_se_pic_day, subgroup: Day, grand_total: true}
+- {key: se_dual_night, label: Dual, width: 58, side: left, group: single_engine, db_column: time_se_dual_night, subgroup: Night, grand_total: true}
+- {key: se_pic_night, label: PIC, width: 58, side: left, group: single_engine, db_column: time_se_pic_night, subgroup: Night, grand_total: true}
+- {key: me_dual_day, label: Dual, width: 56, side: right, group: multi_engine, db_column: time_me_dual_day, subgroup: Day, grand_total: true}
+- {key: me_pic_day, label: PIC, width: 56, side: right, group: multi_engine, db_column: time_me_pic_day, subgroup: Day, grand_total: true}
+- {key: me_copilot_day, label: Co-Pilot, width: 56, side: right, group: multi_engine, db_column: time_me_copi_day, subgroup: Day, grand_total: true}
+- {key: me_dual_night, label: Dual, width: 56, side: right, group: multi_engine, db_column: time_me_dual_night, subgroup: Night, grand_total: true}
+- {key: me_pic_night, label: PIC, width: 56, side: right, group: multi_engine, db_column: time_me_pic_night, subgroup: Night, grand_total: true}
+- {key: me_copilot_night, label: Co-Pilot, width: 56, side: right, group: multi_engine, db_column: time_me_copi_night, subgroup: Night, grand_total: true}
+- {key: ifr, label: IFR, width: 55, side: right, group: instruments, db_column: time_ifr}
+- {key: hood, label: Hood, width: 55, side: right, group: instruments, db_column: time_hood}
+- {key: ftd, label: FTD, width: 55, side: right, group: instruments, db_column: time_ftd}
+- {key: ifr_app, label: IFR app, width: 55, side: right, group: instruments, db_column: count_ifr_approach, decimals: 0}
+- {key: cc_dual_day, label: Dual, width: 54, side: right, group: cross_country, db_column: time_cc_dual_day, subgroup: Day}
+- {key: cc_pic_day, label: PIC, width: 54, side: right, group: cross_country, db_column: time_cc_pic_day, subgroup: Day}
+- {key: cc_copi_day, label: Co-Pilot, width: 54, side: right, group: cross_country, db_column: time_cc_copi_day, subgroup: Day}
+- {key: cc_dual_night, label: Dual, width: 54, side: right, group: cross_country, db_column: time_cc_dual_night, subgroup: Night}
+- {key: cc_pic_night, label: PIC, width: 54, side: right, group: cross_country, db_column: time_cc_pic_night, subgroup: Night}
+- {key: cc_copi_night, label: Co-Pilot, width: 54, side: right, group: cross_country, db_column: time_cc_copi_night, subgroup: Night}
+- {key: land_day, label: Day, width: 54, side: right, group: landings, db_column: count_landing_day, decimals: 0}
+- {key: land_night, label: Night, width: 54, side: right, group: landings, db_column: count_landing_night, decimals: 0}
+- {key: instruction, label: "Day and\nNight", width: 74, side: right, group: instruction, db_column: time_instruction}

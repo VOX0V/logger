@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Logger">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="0.55" stop-color="#1e3a8a"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="plane" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#bfdbfe"/>
+    </linearGradient>
+    <clipPath id="clip"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g clip-path="url(#clip)">
+    <circle cx="120" cy="90" r="250" fill="#ffffff" opacity="0.06"/>
+    <circle cx="430" cy="470" r="170" fill="#0b1220" opacity="0.25"/>
+  </g>
+  <path d="M92 448 L170 352" stroke="#93c5fd" stroke-width="12" stroke-linecap="round" stroke-dasharray="1 26" fill="none" opacity="0.75"/>
+  <path d="M62 408 L130 326" stroke="#93c5fd" stroke-width="9" stroke-linecap="round" stroke-dasharray="1 22" fill="none" opacity="0.4"/>
+  <g transform="translate(262 250) rotate(40) scale(0.8) translate(-256 -248)">
+    <path d="M256 64c14 0 24 18 24 44v96l150 88v40l-150-42v78l46 34v30l-70-20-70 20v-30l46-34v-78L82 332v-40l150-88v-96c0-26 10-44 24-44z" fill="url(#plane)"/>
+  </g>
+</svg>

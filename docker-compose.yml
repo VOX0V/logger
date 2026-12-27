@@ -1,0 +1,25 @@
+services:
+  logger:
+    image: ghcr.io/vox0v/logger:latest
+    # build: ./logger                      # to build locally instead of pulling the image
+    container_name: logger
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"      # the application (this is the port your reverse proxy / tunnel must target)
+      - "8001:8001"      # status API (STATUS_API=true in .env): never route it through the proxy / tunnel
+    volumes:
+      - logger_appdata:/app/appdata
+      - logger_users:/app/users
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:             # needed by the entrypoint: fix volume ownership, then drop root
+      - CHOWN
+      - SETUID
+      - SETGID
+volumes:
+  logger_appdata:
+  logger_users:

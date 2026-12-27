@@ -1,0 +1,7 @@
+#  Import and conversion journal (Data > Journal).
+#  Maximum number of entries kept; the oldest are deleted automatically.
+#  An import entry can remove the rows it added to the raw database;
+#  a conversion entry can restore the work database as it was before the conversion.
+#  Editable copy: appdata/journal.yml (created on first use; it overrides this file).
+max_imports: 10
+max_conversions: 10

@@ -1,0 +1,50 @@
+{% extends "base.html" %}{% block content %}
+<style>
+.logbook-wrap{overflow-x:auto;background:#fff;scrollbar-width:none}.logbook-wrap::-webkit-scrollbar{display:none}
+.hbar{position:sticky;bottom:0;z-index:20;overflow-x:scroll;overflow-y:hidden;height:17px;background:#f4f5f7;border-top:1px solid #ccc}.hbar>div{height:1px}
+.logbook-page{margin:0 0 18px 0;background:#fff;page-break-after:always}
+.logbook-table{border-collapse:collapse;table-layout:fixed;font-family:{{ layout.styles.get('font_family','Arial') }},sans-serif;font-size:{{ layout.styles.get('font_size',10) }}px;width:max-content;min-width:100%}
+{% set st=layout.styles %}{% set rh='%.2f'|format(layout.row_height_u * 0.96) %}
+.logbook-table th,.logbook-table td{border:1px solid {{ st.get('grid_color','#777777') }};padding:0 2px;height:{{rh}}px;line-height:{{rh}}px;text-align:center;vertical-align:{{ st.get('vertical_align','middle') }};white-space:nowrap;overflow:hidden}
+.logbook-table .k-group,.logbook-table .k-year,.logbook-table .k-sub,.logbook-table .k-leaf{font-size:{{ st.get('header_font_size',9) }}px;color:#111;background:{{ st.get('header_background','#ffffff') }};font-weight:700}
+.logbook-table .k-group,.logbook-table .k-sub,.logbook-table .k-leaf{white-space:pre-line;line-height:1.3}
+.logbook-table .k-sub{background:{{ st.get('subgroup_background','#d9d9d9') }}}.logbook-table .k-leaf{background:{{ st.get('leaf_background','#eeeeee') }};font-weight:400}
+.logbook-table .k-total,.logbook-table .k-label,.logbook-table .k-grand{background:{{ st.get('total_background','#eeeeee') }};font-weight:700}
+.logbook-table .k-label{font-style:italic;text-decoration:underline}.logbook-table .k-grand{background:{{ st.get('subgroup_background','#d9d9d9') }};font-size:14px}
+.logbook-table .k-footer{border-left:0;border-right:0;font-weight:700;background:#fff}
+.logbook-table .a-left{text-align:left;padding-left:4px}.logbook-table .a-right{text-align:right;padding-right:4px}
+{% for b in st.get('data_blocks') or [] %}.logbook-table .shade{{ loop.index0 }}{background:{{ b.get('color','#ffffff') }}}
+{% endfor %}.logbook-table .thick-l{border-left:2px solid #000}.logbook-table .thick-r{border-right:2px solid #000}.logbook-table .thick-t{border-top:2px solid #000}
+.logbook-table .gap{border:0;background:#fff;padding:0}
+@media print{.hbar{display:none!important}.page-head,.year-tabs,.flash,.btn{display:none!important}.year-panel{display:block!important}.logbook-wrap{overflow:visible}.logbook-page{margin:0;page-break-after:always}.logbook-table{min-width:0;width:100%}}
+@media screen{html[data-theme=dark] .logbook-wrap{color:#111;filter:invert(.86) hue-rotate(180deg)}html[data-theme=dark] .hbar{background:#2a2f36;border-top-color:#3b424b}}
+</style>
+<div class="year-tabs">{% for y in years %}<a class="year-tab{% if y==active_year %} active{% endif %}" data-year="{{y}}" href="{{url_for('main.logbook', year=y)}}">{{y}}</a>{% endfor %}</div>
+
+{% for y in years if y==active_year %}
+<div class="year-panel" data-year-panel="{{y}}">
+{% for page in web_pages %}
+<div class="logbook-page"><div class="logbook-wrap">
+<table class="logbook-table">
+<colgroup>{% for w in page.widths %}<col style="width:{{ '%.2f'|format(w * 0.96) }}px">{% endfor %}</colgroup>
+<tbody>
+{% for line in page.lines %}<tr>{% for c in line %}{% if c.k=='gap' %}<td class="gap"></td>{% else %}<td colspan="{{c.cs}}" rowspan="{{c.rs}}" class="k-{{c.k}} a-{{c.a}}{% if c.sep or c.left %} thick-l{% endif %}{% if c.right %} thick-r{% endif %}{% if c.top %} thick-t{% endif %}{% if c.shade is not none %} shade{{c.shade}}{% endif %}">{{c.t}}</td>{% endif %}{% endfor %}</tr>
+{% endfor %}</tbody>
+</table>
+</div></div>
+{% endfor %}
+<div class="hbar" id="hbar"><div id="hbar-inner"></div></div>
+</div>
+{% else %}<div class="card"><p class="muted">No data. Refresh from Work data.</p></div>
+{% endfor %}
+<script nonce="{{ csp_nonce }}">
+(function(){
+  const wraps=[...document.querySelectorAll('.logbook-wrap')], bar=document.getElementById('hbar'), inner=document.getElementById('hbar-inner');
+  if(!bar||!wraps.length) return;
+  const all=[bar,...wraps]; let last=0;
+  const size=()=>{const w=Math.max(...wraps.map(x=>x.scrollWidth)); inner.style.width=w+'px'; bar.style.display=(w>wraps[0].clientWidth+1)?'block':'none';};
+  all.forEach(el=>el.addEventListener('scroll',()=>{const x=el.scrollLeft; if(Math.abs(x-last)<1) return; last=x; all.forEach(o=>{if(o!==el) o.scrollLeft=x;});}));
+  window.addEventListener('resize',size); size();
+})();
+</script>
+{% endblock %}
