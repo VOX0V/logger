@@ -89,7 +89,7 @@ def make_user(app, admin):
 
 
 def error_text(response):
-    found = re.search(r"<p>(Invalid credentials[^<]*)</p>", response.get_data(as_text=True))
+    found = re.search(r"<p[^>]*>(Invalid credentials[^<]*)</p>", response.get_data(as_text=True))
     return found.group(1) if found else None
 
 
