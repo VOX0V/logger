@@ -1,6 +1,0 @@
-.git
-.env
-__pycache__
-.pytest_cache
-logger/appdata
-logger/users

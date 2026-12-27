@@ -1,7 +1,0 @@
-.env
-__pycache__/
-*.pyc
-.pytest_cache/
-logger/appdata/
-logger/users/
-0_logger_cmd.txt
